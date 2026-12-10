@@ -293,4 +293,5 @@ onResize();
 $('#helpKeys').hidden = input.isTouch;
 $('#helpTouch').hidden = !input.isTouch;
 show('menu');
+document.body.setAttribute('data-ready', '1'); // 告诉载入检查：游戏已经启动
 requestAnimationFrame(frame);

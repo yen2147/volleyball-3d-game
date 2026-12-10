@@ -114,3 +114,8 @@ kbd { background: #34495e; border-radius: 5px; padding: 1px 6px; font-family: in
 .panel .desc { min-height: 2.6em; font-size: 13px; opacity: .9; text-align: center; }
 #roleLabel { position: absolute; top: calc(max(14px, env(safe-area-inset-top)) + 2px); left: 50%; transform: translate(-50%, 52px);
   font-size: 13px; background: rgba(255,122,61,.85); padding: 3px 10px; border-radius: 10px; white-space: nowrap; }
+
+/* 载入失败讯息 */
+#loadErr { position: fixed; inset: 0; z-index: 99; padding: 40px 24px; background: #1d3557; color: #fff; font-size: 16px; line-height: 1.6; overflow: auto; }
+#loadErr b { font-size: 22px; }
+#loadErr small { display: block; margin-top: 16px; opacity: .6; font-size: 12px; word-break: break-all; }

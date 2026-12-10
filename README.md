@@ -14,6 +14,17 @@ npm start            # 等于 python3 -m http.server 8000
 # 浏览器打开 http://localhost:8000
 ```
 
+## 部署
+
+```bash
+npm install          # 第一次需要（安装打包工具 esbuild）
+npm run build        # 产生 dist/：index.html、game.js、style.css
+```
+
+把 `dist/` 里的档案放到任何静态网站（GitHub Pages 等）即可。打包版把所有程序合成一个档案，
+不需要 import map，iOS 13 以后的 Safari 也能跑；档名带版本号，避免手机快取拿到新旧混杂的档案。
+游戏没能启动时，画面会显示原因（例如浏览器不支持 WebGL）。
+
 ## 操作
 
 | | 电脑 | 手机 |
@@ -88,6 +99,7 @@ npm start            # 等于 python3 -m http.server 8000
 | `src/audio.js` | Web Audio 合成音效 |
 | `src/main.js` | 选单、游戏循环、事件提示 |
 | `lib/` | three.js r187（MIT 授权，见 `lib/THREE_LICENSE.txt`） |
+| `tools/build.mjs` | 打包成 `dist/`（esbuild） |
 
 ## 测试
 

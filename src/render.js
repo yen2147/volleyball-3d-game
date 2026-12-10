@@ -1,6 +1,6 @@
 // 3D 画面：只读取 sim 的状态来画，不改动比赛。所有贴图都用 canvas 现场画出来，不需要外部素材。
 // 打击感：粒子、球的残影、冲击圈、闪光、镜头震动都在这里（main.js 收到事件后呼叫 fx 函数）。
-import * as THREE from 'three';
+import * as THREE from '../lib/three.module.js';
 import { C } from './config.js';
 import { side, timeDownTo, ballAt, predictLand, aiTarget, BLOCK_APEX_T } from './sim.js';
 

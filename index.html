@@ -7,11 +7,27 @@
   <title>方块排球 Cube Volley</title>
   <meta name="claude:search" content="A 3D indoor volleyball game in the browser with blocky cartoon players, six against six. You control whoever is playing the ball: receive, dive to save, spike, block at the net and pick simple set plays like quick attack or back-row attack. Keyboard or on-screen touch joystick and buttons on phones. Sports arcade game, volleyball simulator.">
   <link rel="stylesheet" href="style.css">
-  <script type="importmap">
-    { "imports": { "three": "./lib/three.module.js" } }
-  </script>
 </head>
 <body>
+  <div id="loadErr" hidden></div>
+  <script>
+    // 游戏没能启动时（浏览器太旧、不支持 3D、档案没载入完整），显示原因而不是一片空白
+    (function () {
+      var shown = false;
+      function fail(msg) {
+        if (shown || document.body.getAttribute('data-ready')) return;
+        shown = true;
+        var box = document.getElementById('loadErr');
+        box.hidden = false;
+        var t = document.createElement('b'); t.textContent = '游戏载入失败'; box.appendChild(t);
+        var m = document.createElement('p'); m.textContent = msg; box.appendChild(m);
+        var h = document.createElement('p'); h.textContent = '请先重新整理页面；如果还是不行，请截图这个画面。'; box.appendChild(h);
+        var u = document.createElement('small'); u.textContent = navigator.userAgent; box.appendChild(u);
+      }
+      window.addEventListener('error', function (e) { fail(String(e.message || e.error || '未知错误')); });
+      setTimeout(function () { fail('等待逾时：浏览器可能不支持 3D（WebGL），或程序档没有载入。'); }, 10000);
+    })();
+  </script>
   <canvas id="view"></canvas>
   <div id="flash"></div>
   <div id="pops"></div>
