@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#1d3557">
+  <title>方块排球 Cube Volley</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">
+    { "imports": { "three": "./lib/three.module.js" } }
+  </script>
+</head>
+<body>
+  <canvas id="view"></canvas>
+
+  <!-- 比赛中的资讯 -->
+  <div id="hud">
+    <div id="scoreboard">
+      <div class="team a"><span class="dot" id="serveA"></span>我方 <b id="scoreA">0</b></div>
+      <div class="sep">:</div>
+      <div class="team b"><b id="scoreB">0</b> 电脑 <span class="dot" id="serveB"></span></div>
+    </div>
+    <div id="diffLabel"></div>
+    <button id="btnPause" class="icon" aria-label="暂停">⏸</button>
+    <button id="btnMute" class="icon" aria-label="静音">🔊</button>
+  </div>
+  <div id="toast"></div>
+  <div id="jumpHint">跳！</div>
+
+  <!-- 手机触控 -->
+  <div id="touch">
+    <div id="stickZone"></div>
+    <div id="stickBase"><div id="stickKnob"></div></div>
+    <button id="btnJump" class="tbtn">跳</button>
+    <button id="btnHit" class="tbtn big">击球</button>
+  </div>
+
+  <!-- 主选单 -->
+  <div id="menu" class="screen">
+    <div class="panel">
+      <h1>方块排球<small>CUBE VOLLEY</small></h1>
+      <p class="sub">2 对 2 室内排球 · 你和电脑队友一起对抗电脑</p>
+      <div class="row">
+        <button data-diff="easy">简单</button>
+        <button data-diff="normal">普通</button>
+        <button data-diff="hard">困难</button>
+      </div>
+      <button id="btnStart" class="primary">开始比赛</button>
+      <button id="btnHelp">操作说明</button>
+    </div>
+  </div>
+
+  <div id="help" class="screen">
+    <div class="panel">
+      <h2>操作说明</h2>
+      <div id="helpKeys">
+        <p><kbd>W A S D</kbd> 或方向键：移动</p>
+        <p><kbd>J</kbd> / <kbd>空格</kbd>：击球、发球</p>
+        <p><kbd>K</kbd> / <kbd>Shift</kbd>：跳（在网前跳起来击球＝扣球）</p>
+        <p><kbd>Esc</kbd> / <kbd>P</kbd>：暂停</p>
+      </div>
+      <div id="helpTouch">
+        <p>左半边画面：拖动摇杆移动</p>
+        <p>「击球」：击球、发球　「跳」：跳起来（网前跳起来击球＝扣球）</p>
+      </div>
+      <h3>怎么玩</h3>
+      <p>白色圆圈是球的落点；轮到你接球时，黄色圆圈是该站的位置，球靠近时按击球。</p>
+      <p>每队最多碰 3 次：第 1 下自动垫给二传，第 2 下自动传到攻击点，第 3 下要打过网。</p>
+      <p>圆圈变橘色代表这球可以扣；变红、出现「跳！」时起跳，在空中按击球。</p>
+      <p>扣球或回球时按住方向可以瞄准：上＝打深、下＝打短、左右＝方向。</p>
+      <p>先拿 15 分且领先 2 分获胜。</p>
+      <button id="btnHelpBack" class="primary">返回</button>
+    </div>
+  </div>
+
+  <div id="pauseMenu" class="screen">
+    <div class="panel">
+      <h2>暂停</h2>
+      <button id="btnResume" class="primary">继续</button>
+      <button id="btnRestart">重新开始</button>
+      <button id="btnQuit">回主选单</button>
+    </div>
+  </div>
+
+  <div id="result" class="screen">
+    <div class="panel">
+      <h2 id="resultTitle"></h2>
+      <p id="resultScore" class="big"></p>
+      <button id="btnAgain" class="primary">再来一局</button>
+      <button id="btnMenu">回主选单</button>
+    </div>
+  </div>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
