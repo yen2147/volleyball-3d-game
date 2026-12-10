@@ -11,7 +11,12 @@ const view = createRenderer(canvas);
 const input = createInput(document);
 const audio = createAudio();
 
-let difficulty = localStorage.getItem('cv_diff') || 'normal';
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch { /* 无法储存也能玩 */ } },
+};
+let difficulty = store.get('cv_diff') || 'normal';
+if (!DIFF[difficulty]) difficulty = 'normal';
 let game = null;
 let paused = true;
 let acc = 0;
@@ -132,7 +137,7 @@ function renderIdle(dt) {
 // ---------- UI ----------
 function setDiff(d) {
   difficulty = d;
-  localStorage.setItem('cv_diff', d);
+  store.set('cv_diff', d);
   for (const b of document.querySelectorAll('[data-diff]')) b.classList.toggle('sel', b.dataset.diff === d);
 }
 for (const b of document.querySelectorAll('[data-diff]')) b.addEventListener('click', () => setDiff(b.dataset.diff));

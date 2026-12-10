@@ -1,6 +1,7 @@
 // 音效全部用 Web Audio 即时合成，不需要音档。
 export function createAudio() {
-  let ctx = null, master = null, muted = localStorage.getItem('cv_muted') === '1';
+  let ctx = null, master = null, muted = false;
+  try { muted = localStorage.getItem('cv_muted') === '1'; } catch { /* ignore */ }
 
   function ensure() {
     if (!ctx) {
@@ -64,7 +65,7 @@ export function createAudio() {
     get muted() { return muted; },
     toggleMute() {
       muted = !muted;
-      localStorage.setItem('cv_muted', muted ? '1' : '0');
+      try { localStorage.setItem('cv_muted', muted ? '1' : '0'); } catch { /* ignore */ }
       if (master) master.gain.value = muted ? 0 : 0.6;
       return muted;
     },
