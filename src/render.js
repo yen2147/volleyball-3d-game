@@ -2,7 +2,7 @@
 // 打击感：粒子、球的残影、冲击圈、闪光、镜头震动都在这里（main.js 收到事件后呼叫 fx 函数）。
 import * as THREE from 'three';
 import { C } from './config.js';
-import { side, timeDownTo, ballAt, predictLand, BLOCK_APEX_T } from './sim.js';
+import { side, timeDownTo, ballAt, predictLand, aiTarget, BLOCK_APEX_T } from './sim.js';
 
 const TEAM_COLORS = [
   { shirt: '#ff7a3d', shorts: 0x2b2d42, setter: '#ffd166' }, // 玩家队：橘色（二传黄色）
@@ -248,6 +248,7 @@ export function createRenderer(canvas) {
   const landRing = flatRing(0.32, 0.42, 0xffffff, 0.8);
   const hitRing = flatRing(0.5, 0.64, 0xffe14d, 0.9);
   const meRing = flatRing(0.42, 0.52, 0xffe14d, 0.75);
+  const posRing = flatRing(0.3, 0.38, 0xffffff, 0.35); // 站位提示
   const meArrow = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.3, 4), new THREE.MeshBasicMaterial({ color: 0xffe14d }));
   meArrow.rotation.x = Math.PI;
   scene.add(meArrow);
@@ -490,9 +491,9 @@ export function createRenderer(canvas) {
       meArrow.position.set(me.x, me.y + 2.3 + Math.sin(g.time * 5) * 0.07, me.z);
       const plan = g.plan[me.team];
       if (rally && plan) {
-        if (plan.receiver === me) {
+        if (plan.receiver === me && !g.autoNow) {
           const spikeTime = plan.n === 2;
-          const h = spikeTime ? C.CONTACT_H : 1.0;
+          const h = spikeTime ? C.CONTACT_H : plan.n === 1 ? 2.1 : 1.0;
           const t = timeDownTo(b, h);
           if (t !== null) {
             const q = ballAt(b, t);
@@ -516,6 +517,12 @@ export function createRenderer(canvas) {
         }
       }
       if (hitRing.visible) hitRing.scale.setScalar(1 + Math.sin(g.time * 12) * 0.06);
+    }
+    // 没有任务时，显示这个位置该站哪里
+    posRing.visible = false;
+    if (me && g.state === 'rally' && !hitRing.visible && !g.autoNow) {
+      const t = aiTarget(g, me);
+      if (Math.hypot(t.x - me.x, t.z - me.z) > 0.7) { posRing.visible = true; posRing.position.set(t.x, 0.012, t.z); }
     }
 
     updateFx(dt);

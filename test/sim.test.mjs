@@ -8,7 +8,7 @@ setRng(() => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296));
 let fail = 0;
 const check = (ok, msg) => { if (!ok) { console.error('FAIL:', msg); fail++; } };
 for (const difficulty of ['easy', 'normal', 'hard']) {
-  const st = { games: 0, points: 0, hits: 0, reasons: {}, kinds: {}, blocks: {}, dives: 0, sets: {}, rotations: 0, maxRally: 0, wins: [0, 0] };
+  const st = { touch1: 0, touch1Setter: 0, touch2: 0, touch2Setter: 0, games: 0, points: 0, hits: 0, reasons: {}, kinds: {}, blocks: {}, dives: 0, sets: {}, rotations: 0, maxRally: 0, wins: [0, 0] };
   for (let i = 0; i < 12; i++) {
     const g = createGame({ difficulty, allAI: true });
     let steps = 0;
@@ -16,7 +16,11 @@ for (const difficulty of ['easy', 'normal', 'hard']) {
       stepGame(g, {});
       for (const e of g.events) {
         if (e.type === 'point') { st.points++; st.reasons[e.reason] = (st.reasons[e.reason] || 0) + 1; st.maxRally = Math.max(st.maxRally, e.rally); }
-        if (e.type === 'hit') { st.hits++; st.kinds[e.kind] = (st.kinds[e.kind] || 0) + 1; }
+        if (e.type === 'hit') {
+          st.hits++; st.kinds[e.kind] = (st.kinds[e.kind] || 0) + 1;
+          if (e.touch === 1) { st.touch1++; if (e.setter) st.touch1Setter++; }
+          if (e.touch === 2) { st.touch2++; if (e.setter) st.touch2Setter++; }
+        }
         if (e.type === 'block') st.blocks[e.result] = (st.blocks[e.result] || 0) + 1;
         if (e.type === 'dive') st.dives++;
         if (e.type === 'set') st.sets[e.tac] = (st.sets[e.tac] || 0) + 1;
@@ -38,6 +42,9 @@ for (const difficulty of ['easy', 'normal', 'hard']) {
   check(st.dives > 0, `没有扑球 ${difficulty}`);
   check(Object.keys(st.sets).length >= 4, `战术种类太少 ${difficulty}`);
   check(st.rotations > 0, `没有轮转 ${difficulty}`);
+  // 位置职责：二传很少接第一球、第二球几乎都由二传传
+  check(st.touch1Setter / st.touch1 < 0.06, `二传太常接第一球 ${(st.touch1Setter / st.touch1).toFixed(2)}`);
+  check(st.touch2Setter / st.touch2 > 0.85, `第二球不是二传传 ${(st.touch2Setter / st.touch2).toFixed(2)}`);
   check(st.hits / st.points >= 2.5, `回合太短 ${difficulty}`);
 }
 console.log(fail ? `FAIL (${fail})` : 'PASS');

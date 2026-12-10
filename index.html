@@ -24,6 +24,7 @@
       <div class="team b"><b id="scoreB">0</b> 电脑 <span class="dot" id="serveB"></span></div>
     </div>
     <div id="diffLabel"></div>
+    <div id="roleLabel"></div>
     <div id="tactics" aria-label="战术"></div>
     <button id="btnPause" class="icon" aria-label="暂停">⏸</button>
     <button id="btnMute" class="icon" aria-label="静音">🔊</button>
@@ -44,7 +45,10 @@
   <div id="menu" class="screen">
     <div class="panel">
       <h1>方块排球<small>CUBE VOLLEY</small></h1>
-      <p class="sub">6 对 6 室内排球 · 接球、扑救、扣球、拦网、战术</p>
+      <p class="sub">6 对 6 室内排球 · 选一个位置打完整场</p>
+      <h3>你的位置</h3>
+      <div id="roles" class="roles"></div>
+      <p id="roleDesc" class="desc"></p>
       <div class="row">
         <button data-diff="easy">简单</button>
         <button data-diff="normal">普通</button>
@@ -77,9 +81,12 @@
         <p>左上角按钮：选战术</p>
       </div>
       <h3>怎么玩</h3>
-      <p>你操控的是头上有黄色箭头的人，会自动切换成轮到的那位：发球员、接球的人、进攻手、拦网手。</p>
+      <p>开赛前选一个位置，整场只操控那一位（头上有黄色箭头）。其他人由电脑依照各自位置的职责跑位。</p>
+      <p>没有任务时，地上的淡白圈是你这个位置该站的地方；发球后大家会换到专位（主攻左、副攻中、接应/二传右）。</p>
+      <p><b>二传</b>：一传过来时跑到黄圈下方按击球传球。传球时按住方向直接选：左＝4号高球、右＝2号位、上＝快攻、下＝后排；不按方向就用左上角选的战术。<br>
+        <b>主攻／副攻／接应</b>：轮到你进攻时会出现橘圈；对方进攻时出现蓝圈就去拦网。左上角的战术是你向二传「喊」的球。</p>
       <p>白圈是落点；黄圈是该站的位置。球靠近时按击球，时机越准越好（会出现「完美！」）。</p>
-      <p>每队最多碰 3 次：第 1 下自动垫给二传，二传依照你选的战术传球，第 3 下由你扣过网。</p>
+      <p>每队最多碰 3 次：第 1 下垫给二传，第 2 下二传传球，第 3 下攻击手扣过网。</p>
       <p>橘圈＝去这里准备进攻；圈变红、出现「跳！」时起跳，在空中按击球。按住下＋击球是吊球。</p>
       <p>对方进攻时，蓝圈＝拦网的位置；出现「拦！」时按跳。</p>
       <p>扣球、回球、发球时按住方向可以瞄准：上＝打深、下＝打短、左右＝方向。</p>
@@ -89,7 +96,7 @@
         <b>2号位</b>：传到右边的平拉开。<br>
         <b>后排</b>：后排球员在进攻线后起跳扣球。<br>
         <b>自动</b>：由二传看对方拦网站位决定。</p>
-      <p>接球辅助：开启时，接发球、防守由电脑帮你接，你只负责发球、进攻和拦网。</p>
+      <p>接球辅助：开启时，轮到你接第一球（接发球、防守）由电脑帮你接，其余还是你自己来。</p>
       <button id="btnHelpBack" class="primary">返回</button>
     </div>
   </div>

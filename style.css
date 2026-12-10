@@ -98,3 +98,12 @@ kbd { background: #34495e; border-radius: 5px; padding: 1px 6px; font-family: in
 
 /* 扑球按钮 */
 .tbtn.small { width: 60px; height: 60px; font-size: 16px; right: max(40px, calc(env(safe-area-inset-right) + 30px)); bottom: 146px; }
+
+/* 位置选择 */
+.roles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 6px 0; }
+.panel .roles button { margin: 0; padding: 8px 4px; font-size: 15px; line-height: 1.25; }
+.panel .roles button small { display: block; font-size: 11px; opacity: .75; }
+.panel .roles button.sel { background: #ff7a3d; font-weight: 700; }
+.panel .desc { min-height: 2.6em; font-size: 13px; opacity: .85; text-align: center; }
+#roleLabel { position: absolute; top: calc(max(14px, env(safe-area-inset-top)) + 2px); left: 50%; transform: translate(-50%, 52px);
+  font-size: 13px; background: rgba(255,122,61,.85); padding: 3px 10px; border-radius: 10px; white-space: nowrap; }

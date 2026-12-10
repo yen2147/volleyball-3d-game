@@ -26,6 +26,16 @@ export const C = {
   WIN: 15,             // 一局分数（须领先 2 分）
 };
 
+// 6 个位置（5-1 阵型）：开局时 1~6 号位依序是 二传、主攻、副攻、接应、主攻、副攻
+export const LINEUP = ['S', 'OH', 'MB', 'OPP', 'OH', 'MB'];
+export const ROLE_NAMES = { S: '二传', OH: '主攻', MB: '副攻', OPP: '接应' };
+export const ROLE_DESC = {
+  S: '组织进攻：第二下把球传给攻击手、决定战术，不接发球。',
+  OH: '主攻：在左边（4号位）进攻，要接发球；轮到后排时打后排攻。',
+  MB: '副攻：在中间打快攻、负责拦网；后排时守左后方。',
+  OPP: '接应：在右边（2号位）进攻、拦对方主攻；二传接一传时由你代传。',
+};
+
 // 战术：slot = 由哪个位置的攻击手打；x/z = 击球点（z 以该队的右手边为正）；apex = 传球最高点
 export const TACTICS = [
   { id: 'auto', name: '自动', short: '自动' },

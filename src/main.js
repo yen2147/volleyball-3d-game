@@ -1,5 +1,5 @@
 // 主程式：选单、游戏回圈（固定 60Hz 模拟）、把事件转成音效、特效和提示文字。
-import { C, DIFF, TACTICS } from './config.js';
+import { C, DIFF, TACTICS, LINEUP, ROLE_NAMES, ROLE_DESC } from './config.js';
 import { createGame, stepGame, setTactic } from './sim.js';
 import { createRenderer } from './render.js';
 import { createInput } from './input.js';
@@ -20,6 +20,10 @@ if (!DIFF[difficulty]) difficulty = 'normal';
 let assist = store.get('cv_assist') === null ? DIFF[difficulty].assist : store.get('cv_assist') === '1';
 let winScore = Number(store.get('cv_win')) === 25 ? 25 : 15;
 let tactic = 'auto';
+let role = Number(store.get('cv_role'));
+if (!(role >= 0 && role < 6)) role = 1;
+const NUMS = [1, 7, 4, 9, 12, 5];
+const START = ['开局后排', '开局前排', '开局前排', '开局前排', '开局后排', '开局后排'];
 
 let game = null;
 let paused = true;
@@ -78,13 +82,15 @@ chooseTactic('auto');
 
 function startGame() {
   audio.unlock();
-  game = createGame({ difficulty, assist, win: winScore });
+  game = createGame({ difficulty, assist, win: winScore, role });
   setTactic(game, tactic);
   view.setGame(game);
   input.clear();
   updateScore();
   $('#hud').classList.add('on');
   $('#diffLabel').textContent = `${DIFF[difficulty].name} · ${winScore} 分${assist ? ' · 接球辅助' : ''}`;
+  $('#roleLabel').textContent = `你是：${ROLE_NAMES[LINEUP[role]]} #${NUMS[role]}`;
+  if (LINEUP[role] === 'S') toast(input.isTouch ? '你是二传：传球时摇杆方向选战术' : '你是二传：传球时按方向键选战术', 2.4, 'small');
   show(null);
   paused = false;
   acc = 0;
@@ -209,7 +215,17 @@ function renderIdle(dt) {
 }
 
 // ---------- 选单 ----------
+const rolesEl = $('#roles');
+rolesEl.innerHTML = LINEUP.map((r, i) => `<button data-role="${i}">${ROLE_NAMES[r]} #${NUMS[i]}<small>${START[i]}</small></button>`).join('');
+for (const b of rolesEl.querySelectorAll('button')) b.addEventListener('click', () => {
+  role = Number(b.dataset.role);
+  store.set('cv_role', String(role));
+  refreshMenu();
+});
+
 function refreshMenu() {
+  for (const b of rolesEl.querySelectorAll('button')) b.classList.toggle('sel', Number(b.dataset.role) === role);
+  $('#roleDesc').textContent = ROLE_DESC[LINEUP[role]];
   for (const b of document.querySelectorAll('[data-diff]')) b.classList.toggle('sel', b.dataset.diff === difficulty);
   for (const b of document.querySelectorAll('[data-win]')) b.classList.toggle('sel', Number(b.dataset.win) === winScore);
   $('#btnAssist').textContent = `接球辅助：${assist ? '开' : '关'}`;

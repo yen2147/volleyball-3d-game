@@ -2,8 +2,8 @@
 // main.js 每个固定步长呼叫 stepGame(g, input)，再读 g 的状态来画画面，读 g.events 来播音效和特效。
 //
 // 规则重点：轮转（6 个位置）、每队 3 次触球（拦网不算）、后排进攻要在进攻线后起跳、落地得分制。
-// 玩家操控「当下轮到的人」：接球（没开接球辅助时）、进攻手、拦网手、发球员会自动切换。
-import { C, DIFF, TACTICS } from './config.js';
+// 玩家整场固定操控一个位置（二传/主攻/副攻/接应），其他人由电脑依照各自位置的职责行动。
+import { C, DIFF, TACTICS, LINEUP } from './config.js';
 
 export const side = (team) => (team === 0 ? -1 : 1);
 export const rightZ = (team) => -side(team); // 该队面向球网时，右手边的 z 方向
@@ -88,6 +88,7 @@ function emptyPlan() {
 
 export function createGame(opts = {}) {
   const diff = DIFF[opts.difficulty] || DIFF.normal;
+  const roleIdx = Number.isInteger(opts.role) && opts.role >= 0 && opts.role < 6 ? opts.role : 0;
   const g = {
     diff,
     mateDiff: DIFF.normal,
@@ -110,6 +111,7 @@ export function createGame(opts = {}) {
     players: [],
     teams: [[], []],
     active: null,
+    autoNow: false,
     landCache: { x: 0, y: 0, z: 0, t: 0 },
     ball: {
       p: { x: 0, y: 1, z: 0 }, v: { x: 0, y: 0, z: 0 }, spin: 0,
@@ -120,7 +122,7 @@ export function createGame(opts = {}) {
   for (let team = 0; team < 2; team++) {
     for (let i = 0; i < 6; i++) {
       const p = {
-        id: team * 6 + i, team, num: NUMS[i], setter: i === 0, pos: i + 1,
+        id: team * 6 + i, team, num: NUMS[i], role: LINEUP[i], setter: LINEUP[i] === 'S', pos: i + 1,
         x: 0, z: 0, y: 0, vy: 0, speed: 0, anim: null, animT: 0, hitBuf: 0,
         dive: 0, down: 0, ddx: 0, ddz: 0, takeoffX: 0, decoyed: false,
       };
@@ -128,6 +130,7 @@ export function createGame(opts = {}) {
       g.teams[team].push(p);
     }
   }
+  g.active = g.allAI ? null : g.teams[0][roleIdx];
   setupServe(g);
   return g;
 }
@@ -140,6 +143,17 @@ export function basePos(p) {
   return { x: s * bx, z: R * bz };
 }
 
+// 发球后各自换到专位：前排 主攻左、副攻中、二传/接应右；后排 二传/接应右后、主攻中后、副攻左后
+const SPEC_FRONT = { OH: -3, MB: 0, S: 2.6, OPP: 2.6 };
+const SPEC_BACK = { S: 3, OPP: 3, OH: 0, MB: -3 };
+export function specialtyPos(p) {
+  const s = side(p.team), R = rightZ(p.team);
+  if (isFront(p)) return { x: s * 2.4, z: R * SPEC_FRONT[p.role] };
+  return { x: s * (p.role === 'OH' ? 7.6 : 6.8), z: R * SPEC_BACK[p.role] };
+}
+// 接发球的人：两个主攻 + 后排副攻（代替自由人）
+const isPasser = (p) => p.role === 'OH' || (p.role === 'MB' && !isFront(p));
+
 function setupServe(g) {
   const t = g.servingTeam;
   for (const p of g.players) {
@@ -147,11 +161,16 @@ function setupServe(g) {
     Object.assign(p, { x: b.x, z: b.z, y: 0, vy: 0, anim: null, hitBuf: 0, dive: 0, down: 0, speed: 0, decoyed: false });
   }
   for (const p of g.teams[t]) if (isFront(p)) p.x = side(t) * 1.0;
-  for (const p of g.teams[1 - t]) {
-    const s = side(p.team), R = rightZ(p.team);
-    if (p.setter) { p.x = s * 1.5; p.z = R * 1.5; }
-    else if (isFront(p)) p.x = s * 4.6;
-    else p.x = s * 7;
+  // 接发球站位：三人接球线，二传躲在网前右边准备，前排副攻/接应在网前，后排接应躲在右后方
+  const rt = 1 - t, s = side(rt), R = rightZ(rt);
+  const passers = g.teams[rt].filter(isPasser).sort((a, b) => R * basePos(a).z - R * basePos(b).z);
+  passers.forEach((p, i) => { p.x = s * 6.2; p.z = R * [-2.9, 0, 2.9][i]; });
+  for (const p of g.teams[rt]) {
+    if (isPasser(p)) continue;
+    if (p.setter) { p.x = s * (isFront(p) ? 1.3 : 2.2); p.z = R * (isFront(p) ? 1.4 : 2.2); }
+    else if (p.role === 'MB') { p.x = s * 1.6; p.z = 0; }
+    else if (isFront(p)) { p.x = s * 1.6; p.z = R * 3; }
+    else { p.x = s * 8.2; p.z = R * 3.6; }
   }
   const sv = g.teams[t].find((p) => p.pos === 1);
   sv.x = side(t) * (C.HL + 0.9);
@@ -166,7 +185,6 @@ function setupServe(g) {
   g.state = 'serve';
   g.timer = 0;
   g.rallyHits = 0;
-  g.active = !g.allAI && t === 0 ? sv : g.allAI ? null : g.active;
 }
 
 function holdBall(g) {
@@ -176,7 +194,7 @@ function holdBall(g) {
 
 function serve(g, aim) {
   const sv = g.server, s = side(sv.team), d = D(g, sv.team);
-  const human = sv === g.active;
+  const human = sv === g.active && !g.autoNow;
   const from = { x: sv.x - s * 0.3, y: 2.6, z: sv.z };
   let tx, tz, apex = 3.7 + rng() * 0.5;
   if (human && aim) { tx = -s * (5 + aim.fwd * 3); tz = aim.side * 3.4; }
@@ -226,8 +244,10 @@ export function canHit(g, p) {
 // 玩家击球的时机好坏（0~1）：接球看高度与距离，扣球看是不是在最高点附近
 function quality(g, p) {
   const b = g.ball, r = reachR(g, p), d = Math.hypot(b.p.x - p.x, b.p.z - p.z) / r;
+  const n = b.touchTeam === p.team ? b.touches : 0;
   let q;
-  if (p.y > 0.25) q = 1 - Math.min(1, Math.abs(p.vy) / C.JUMP_V) * 0.6 - d * 0.4;
+  if (n === 1 && p.y <= 0.25 && !diving(p)) q = 1 - Math.min(1, Math.abs(b.p.y - 2.1) / 1.4) * 0.6 - d * 0.4; // 传球
+  else if (p.y > 0.25) q = 1 - Math.min(1, Math.abs(p.vy) / C.JUMP_V) * 0.6 - d * 0.4;
   else if (diving(p)) q = 0.5;
   else q = 1 - Math.min(1, Math.abs(b.p.y - 0.95) / 1.2) * 0.55 - d * 0.45;
   return clamp(q, 0, 1);
@@ -250,7 +270,7 @@ function hitBall(g, p, aim, q) {
   const b = g.ball, s = side(p.team), R = rightZ(p.team), d = D(g, p.team), plan = g.plan[p.team];
   const n = b.touchTeam === p.team ? b.touches : 0;
   const incoming = Math.hypot(b.v.x, b.v.y, b.v.z);
-  const human = p === g.active;
+  const human = p === g.active && !g.autoNow;
   const isDive = diving(p);
   let err = human ? 0.45 * (0.35 + (1 - (q ?? 0.6)) * 1.5) : d.aiErr;
   if (n === 0 && incoming > 13) err *= 1.6;
@@ -280,7 +300,8 @@ function hitBall(g, p, aim, q) {
     v = lob(from, t, (kind === 'dig' || isDive ? 4.4 : 3.9) + rng() * 0.4);
   } else if (n === 1) {
     kind = overhead ? 'set' : 'bump';
-    const st = plan.receiver === p && plan.set ? plan.set : null;
+    let st = plan.receiver === p && plan.set ? plan.set : null;
+    if (human) { st = chooseSet(g, p.team, p, aimTactic(aim) || g.tactic); plan.set = st; } // 玩家传球：方向键或战术列决定
     if (st) {
       t = { ...st.target };
       t.x += gauss() * err * 0.4; t.z += gauss() * err * 0.5;
@@ -306,7 +327,7 @@ function hitBall(g, p, aim, q) {
   p.anim = isDive ? 'dive' : kind; p.animT = 0; p.hitBuf = 0;
   g.rallyHits++;
   g.hitstop = HITSTOP[kind] || 0;
-  g.events.push({ type: 'hit', kind, team: p.team, human, q: human ? q : null, power,
+  g.events.push({ type: 'hit', kind, team: p.team, role: p.role, setter: p.setter, human, q: human ? q : null, power,
     x: from.x, y: from.y, z: from.z, low: from.y < 0.55, touch: b.touches });
   replan(g);
 }
@@ -359,29 +380,33 @@ function doBlock(g, p, dz, handTop) {
 // ---------- 战术与计划（每次球的轨迹改变时重算） ----------
 function attackSlots(g, team, setter) {
   const ps = g.teams[team];
-  const byPos = (k) => ps.find((q) => q.pos === k);
-  const front = [4, 3, 2].map(byPos).filter((q) => q !== setter);
-  const slots = { L: null, M: null, R: null, P: null, Rback: false };
-  if (front.length === 3) [slots.L, slots.M, slots.R] = front;
-  else {
-    [slots.L, slots.M] = front;
-    const rb = byPos(1);
-    if (rb !== setter) { slots.R = rb; slots.Rback = true; }
-  }
-  const p6 = byPos(6), p5 = byPos(5);
-  slots.P = p6 !== setter && p6 !== slots.R ? p6 : p5 !== setter ? p5 : null;
+  const find = (role, front) => ps.find((q) => q.role === role && isFront(q) === front && q !== setter);
+  const slots = { L: find('OH', true) || null, M: find('MB', true) || null, R: null, P: find('OH', false) || null, Rback: false };
+  const oppF = find('OPP', true);
+  if (oppF) slots.R = oppF;
+  else { slots.R = find('OPP', false) || null; slots.Rback = !!slots.R; } // 二传在前排时，接应从后排右边进攻
   return slots;
+}
+
+// 玩家传球时用方向键直接选：左＝4号高球、右＝2号位、上＝快攻、下＝后排
+function aimTactic(aim) {
+  if (!aim) return null;
+  if (aim.side < -0.5) return 'high';
+  if (aim.side > 0.5) return 'right';
+  if (aim.fwd > 0.5) return 'quick';
+  if (aim.fwd < -0.5) return 'pipe';
+  return null;
 }
 
 export function slotTarget(team, tac, back) {
   return { x: side(team) * (back ? 3.4 : tac.x), y: C.CONTACT_H, z: rightZ(team) * tac.z };
 }
 
-function chooseSet(g, team, setter) {
+function chooseSet(g, team, setter, forceId) {
   const slots = attackSlots(g, team, setter);
   const avail = TACTICS.filter((t) => t.slot && slots[t.slot]);
-  let id = team === 0 && !g.allAI ? g.tactic : 'auto';
-  if (!setter.setter) id = 'high'; // 二传没办法传时，由别人救急传高球
+  let id = forceId || (team === 0 && !g.allAI ? g.tactic : 'auto');
+  if (!setter.setter && !forceId) id = 'high'; // 二传没办法传时，由别人救急传高球
   let tac = avail.find((t) => t.id === id);
   if (!tac) {
     const d = D(g, team), R = rightZ(team);
@@ -402,6 +427,8 @@ function chooseSet(g, team, setter) {
 function pickSetter(g, team) {
   const b = g.ball, st = g.teams[team].find((q) => q.setter);
   if (st !== b.lastPlayer && st.down <= 0) return st;
+  const opp = g.teams[team].find((q) => q.role === 'OPP'); // 二传接了一传，由接应代传
+  if (opp !== b.lastPlayer && opp.down <= 0) return opp;
   const spot = { x: side(team) * C.SET_X, z: rightZ(team) * C.SET_Z };
   let best = null, bd = Infinity;
   for (const q of g.teams[team]) {
@@ -457,9 +484,13 @@ function replan(g) {
         if (pv && pv.tac.id !== 'quick' && pv.slots.M && pv.slots.M !== plan.receiver) plan.decoys = [pv.slots.M];
       } else if ((b.touchTeam !== team || n === 0) && s * land.x > -0.4) {
         let best = null, bd = Infinity;
+        const serveRecv = b.lastKind === 'serve';
         for (const q of g.teams[team]) {
           let dd = dist2d(q, land);
-          if (q.setter) dd += 1.5;
+          if (q.setter) dd += 4;                         // 二传不抢第一球
+          if (isFront(q) && q.role === 'MB') dd += 1.2;  // 前排副攻专心拦网/快攻
+          if (q.role === 'OPP') dd += 0.4;
+          if (serveRecv && !isPasser(q)) dd += 3;        // 接发球由接球线负责
           if (q.down > 0) dd += 3;
           if (dd < bd) { bd = dd; best = q; }
         }
@@ -485,24 +516,6 @@ function replan(g) {
     }
   }
   g.plan = plans;
-  updateActive(g);
-}
-
-// 玩家现在要操控谁
-function updateActive(g) {
-  if (g.allAI) { g.active = null; return; }
-  const plan = g.plan[0], b = g.ball;
-  if (g.state === 'serve') { g.active = g.servingTeam === 0 ? g.server : null; return; }
-  let a = null;
-  if (plan.receiver && plan.n === 2) a = plan.receiver;                      // 进攻
-  else if (plan.receiver && plan.n === 0 && !g.assist) a = plan.receiver;    // 接球
-  else if (plan.n === 1 && plan.set) a = plan.set.attacker;                  // 准备进攻
-  else if (plan.blockers.length) {                                           // 拦网
-    a = plan.blockers.reduce((m, q) => (Math.abs(q.z - plan.blockZ) < Math.abs(m.z - plan.blockZ) ? q : m));
-  } else if (b.inPlay && b.touchTeam === 1 && b.touches >= 1) {               // 对方组织进攻，先站到网前
-    a = g.teams[0].filter(isFront).reduce((m, q) => (Math.abs(q.z - b.p.z) < Math.abs(m.z - b.p.z) ? q : m));
-  }
-  if (a) g.active = a;
 }
 
 // 玩家在对方传球时可以改战术
@@ -510,10 +523,7 @@ export function setTactic(g, id) {
   if (!TACTICS.some((t) => t.id === id)) return;
   g.tactic = id;
   const plan = g.plan[0];
-  if (plan.n === 1 && plan.set && !plan.setDone && plan.receiver) {
-    plan.set = chooseSet(g, 0, plan.receiver);
-    updateActive(g);
-  }
+  if (plan.n === 1 && plan.set && !plan.setDone && plan.receiver) plan.set = chooseSet(g, 0, plan.receiver);
 }
 
 // ---------- 电脑操控 ----------
@@ -530,8 +540,9 @@ function interceptPoint(g, p, plan) {
   return { x, z: q.z };
 }
 
-function aiTarget(g, p) {
-  const b = g.ball, s = side(p.team), R = rightZ(p.team), plan = g.plan[p.team], base = basePos(p);
+// 电脑球员（以及画面上给玩家的站位提示）该去的位置
+export function aiTarget(g, p) {
+  const b = g.ball, s = side(p.team), R = rightZ(p.team), plan = g.plan[p.team], base = specialtyPos(p);
   if (g.state !== 'rally') return { x: p.x, z: p.z };
   if (plan.receiver === p) return interceptPoint(g, p, plan);
   const d = D(g, p.team);
@@ -556,14 +567,15 @@ function aiTarget(g, p) {
   }
   const land = g.landCache;
   if (b.inPlay && (b.touchTeam !== p.team || n === 0) && s * land.x > -0.4) {
-    if (p.setter) return { x: s * C.SET_X, z: R * C.SET_Z };
+    if (p.setter) return { x: s * C.SET_X, z: R * C.SET_Z };  // 二传先跑到传球位置
+    if (isFront(p) && p.role === 'MB') return { x: s * 2.2, z: 0 };
     if (isFront(p)) return { x: s * 3.6, z: base.z * 0.9 };
     return { x: s * 7, z: base.z };
   }
   if (b.inPlay && b.touchTeam === 1 - p.team) {
     if (isFront(p)) return plan.blockers.length ? { x: s * 3.2, z: base.z } : { x: s * 0.7, z: base.z * 0.8 };
     const az = plan.blockZ ?? 0;
-    if (p.pos === 6) return { x: s * 8, z: az * 0.4 };
+    if (p.role === 'OH') return { x: s * 8, z: az * 0.4 };
     return { x: s * 6.2, z: base.z + az * 0.25 };
   }
   return { x: isFront(p) ? s * 2.4 : s * 6.8, z: base.z };
@@ -787,9 +799,12 @@ export function stepGame(g, input = {}) {
   if (g.state === 'gameover') return;
   g.timer += dt;
   g.landCache = predictLand(g.ball);
+  const plan0 = g.plan[0];
+  // 接球辅助：轮到玩家接第一球时由电脑代接
+  g.autoNow = !!g.active && g.assist && g.state === 'rally' && plan0.receiver === g.active && plan0.n === 0;
 
   for (const p of g.players) {
-    if (p === g.active) updateHuman(g, p, input, dt);
+    if (p === g.active && !g.autoNow) updateHuman(g, p, input, dt);
     else updateAI(g, p, dt);
     if (p.dive > 0) {
       p.x += p.ddx * C.DIVE_V * dt; p.z += p.ddz * C.DIVE_V * dt;
