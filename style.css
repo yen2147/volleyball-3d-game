@@ -99,11 +99,18 @@ kbd { background: #34495e; border-radius: 5px; padding: 1px 6px; font-family: in
 /* 扑球按钮 */
 .tbtn.small { width: 60px; height: 60px; font-size: 16px; right: max(40px, calc(env(safe-area-inset-right) + 30px)); bottom: 146px; }
 
-/* 位置选择 */
-.roles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 6px 0; }
-.panel .roles button { margin: 0; padding: 8px 4px; font-size: 15px; line-height: 1.25; }
-.panel .roles button small { display: block; font-size: 11px; opacity: .75; }
-.panel .roles button.sel { background: #ff7a3d; font-weight: 700; }
-.panel .desc { min-height: 2.6em; font-size: 13px; opacity: .85; text-align: center; }
+/* 位置选择：球场图（上方是球网，前排在上、后排在下） */
+.court { background: #e0a868; border: 3px solid #fff; border-radius: 6px; padding: 0 8px 4px; margin: 6px 0; color: #3b2a1a; }
+.court .net { margin: 0 -8px 8px; padding: 3px 0; background: repeating-linear-gradient(90deg, #222 0 2px, #f4f4f4 2px 9px);
+  color: #222; font-size: 12px; font-weight: 700; text-shadow: 0 0 3px #fff; }
+.court .baseline { font-size: 11px; opacity: .7; margin-top: 4px; }
+.zones { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.zones .front { border-bottom: 2px dashed rgba(255,255,255,.8); }
+.panel .zones button { margin: 0; padding: 8px 2px; background: rgba(43,45,66,.85); border-radius: 50px; font-size: 18px; font-weight: 800; line-height: 1.2; }
+.panel .zones button small { display: block; font-size: 11px; font-weight: 400; opacity: .85; }
+.panel .zones button.setter { background: rgba(160,120,20,.9); }
+.panel .zones button.sel { background: #ff7a3d; box-shadow: 0 0 0 3px #ffe14d; }
+.zones .attackline { grid-column: 1 / -1; height: 0; border-top: 2px solid #fff; margin: 2px -8px; }
+.panel .desc { min-height: 2.6em; font-size: 13px; opacity: .9; text-align: center; }
 #roleLabel { position: absolute; top: calc(max(14px, env(safe-area-inset-top)) + 2px); left: 50%; transform: translate(-50%, 52px);
   font-size: 13px; background: rgba(255,122,61,.85); padding: 3px 10px; border-radius: 10px; white-space: nowrap; }

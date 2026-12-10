@@ -2,8 +2,8 @@
 // main.js 每个固定步长呼叫 stepGame(g, input)，再读 g 的状态来画画面，读 g.events 来播音效和特效。
 //
 // 规则重点：轮转（6 个位置）、每队 3 次触球（拦网不算）、后排进攻要在进攻线后起跳、落地得分制。
-// 玩家整场固定操控一个位置（二传/主攻/副攻/接应），其他人由电脑依照各自位置的职责行动。
-import { C, DIFF, TACTICS, LINEUP } from './config.js';
+// 玩家整场固定操控同一个人，跟着轮转；二传固定是 #1，其他人的工作由当下所在的区域（1~6 号位）决定。
+import { C, DIFF, TACTICS, PLAYER_NUMS } from './config.js';
 
 export const side = (team) => (team === 0 ? -1 : 1);
 export const rightZ = (team) => -side(team); // 该队面向球网时，右手边的 z 方向
@@ -79,7 +79,6 @@ export function inCourt(x, z, margin = 0) {
 // ---------- 建立比赛 ----------
 // 位置 1~6 的基本站位：[离网距离, 往右手边的距离]
 const POS_BASE = { 1: [7, 3], 2: [2.6, 3], 3: [2.6, 0], 4: [2.6, -3], 5: [7, -3], 6: [7.8, 0] };
-const NUMS = [1, 7, 4, 9, 12, 5];
 
 function emptyPlan() {
   return { receiver: null, miss: false, spike: false, t0: 0, n: 0, set: null, setDone: false,
@@ -122,7 +121,7 @@ export function createGame(opts = {}) {
   for (let team = 0; team < 2; team++) {
     for (let i = 0; i < 6; i++) {
       const p = {
-        id: team * 6 + i, team, num: NUMS[i], role: LINEUP[i], setter: LINEUP[i] === 'S', pos: i + 1,
+        id: team * 6 + i, team, num: PLAYER_NUMS[i], setter: i === 0, pos: i + 1,
         x: 0, z: 0, y: 0, vy: 0, speed: 0, anim: null, animT: 0, hitBuf: 0,
         dive: 0, down: 0, ddx: 0, ddz: 0, takeoffX: 0, decoyed: false,
       };
@@ -143,16 +142,16 @@ export function basePos(p) {
   return { x: s * bx, z: R * bz };
 }
 
-// 发球后各自换到专位：前排 主攻左、副攻中、二传/接应右；后排 二传/接应右后、主攻中后、副攻左后
-const SPEC_FRONT = { OH: -3, MB: 0, S: 2.6, OPP: 2.6 };
-const SPEC_BACK = { S: 3, OPP: 3, OH: 0, MB: -3 };
+// 每个区域的站位：前排靠近网、后排在后场；大家固定守自己的区域（二传另外跑去传球）
 export function specialtyPos(p) {
-  const s = side(p.team), R = rightZ(p.team);
-  if (isFront(p)) return { x: s * 2.4, z: R * SPEC_FRONT[p.role] };
-  return { x: s * (p.role === 'OH' ? 7.6 : 6.8), z: R * SPEC_BACK[p.role] };
+  const b = basePos(p), s = side(p.team);
+  b.x = isFront(p) ? s * 2.4 : s * (p.pos === 6 ? 7.6 : 6.8);
+  return b;
 }
-// 接发球的人：两个主攻 + 后排副攻（代替自由人）
-const isPasser = (p) => p.role === 'OH' || (p.role === 'MB' && !isFront(p));
+// 区域工作：L = 左前主攻、M = 中前快攻、R = 右前进攻、B = 后排；二传是 S
+export const zoneRole = (p) => (p.setter ? 'S' : { 4: 'L', 3: 'M', 2: 'R' }[p.pos] || 'B');
+// 接发球的人：后排（二传以外），加上左前
+const isPasser = (p) => !p.setter && (!isFront(p) || p.pos === 4);
 
 function setupServe(g) {
   const t = g.servingTeam;
@@ -164,11 +163,12 @@ function setupServe(g) {
   // 接发球站位：三人接球线，二传躲在网前右边准备，前排副攻/接应在网前，后排接应躲在右后方
   const rt = 1 - t, s = side(rt), R = rightZ(rt);
   const passers = g.teams[rt].filter(isPasser).sort((a, b) => R * basePos(a).z - R * basePos(b).z);
-  passers.forEach((p, i) => { p.x = s * 6.2; p.z = R * [-2.9, 0, 2.9][i]; });
+  const lane = { 1: [0], 2: [-2.2, 2.2], 3: [-2.9, 0, 2.9], 4: [-3.3, -1.1, 1.1, 3.3] }[passers.length] || [];
+  passers.forEach((p, i) => { p.x = s * (isFront(p) ? 5.2 : 6.4); p.z = R * lane[i]; });
   for (const p of g.teams[rt]) {
     if (isPasser(p)) continue;
     if (p.setter) { p.x = s * (isFront(p) ? 1.3 : 2.2); p.z = R * (isFront(p) ? 1.4 : 2.2); }
-    else if (p.role === 'MB') { p.x = s * 1.6; p.z = 0; }
+    else if (p.pos === 3) { p.x = s * 1.6; p.z = 0; }
     else if (isFront(p)) { p.x = s * 1.6; p.z = R * 3; }
     else { p.x = s * 8.2; p.z = R * 3.6; }
   }
@@ -327,7 +327,7 @@ function hitBall(g, p, aim, q) {
   p.anim = isDive ? 'dive' : kind; p.animT = 0; p.hitBuf = 0;
   g.rallyHits++;
   g.hitstop = HITSTOP[kind] || 0;
-  g.events.push({ type: 'hit', kind, team: p.team, role: p.role, setter: p.setter, human, q: human ? q : null, power,
+  g.events.push({ type: 'hit', kind, team: p.team, num: p.num, role: zoneRole(p), setter: p.setter, human, q: human ? q : null, power,
     x: from.x, y: from.y, z: from.z, low: from.y < 0.55, touch: b.touches });
   replan(g);
 }
@@ -380,11 +380,9 @@ function doBlock(g, p, dz, handTop) {
 // ---------- 战术与计划（每次球的轨迹改变时重算） ----------
 function attackSlots(g, team, setter) {
   const ps = g.teams[team];
-  const find = (role, front) => ps.find((q) => q.role === role && isFront(q) === front && q !== setter);
-  const slots = { L: find('OH', true) || null, M: find('MB', true) || null, R: null, P: find('OH', false) || null, Rback: false };
-  const oppF = find('OPP', true);
-  if (oppF) slots.R = oppF;
-  else { slots.R = find('OPP', false) || null; slots.Rback = !!slots.R; } // 二传在前排时，接应从后排右边进攻
+  const at = (pos) => ps.find((q) => q.pos === pos && q !== setter && !q.setter) || null;
+  const slots = { L: at(4), M: at(3), R: at(2), P: at(6), Rback: false };
+  if (!slots.R) { slots.R = at(1); slots.Rback = !!slots.R; } // 二传在右前时，由右后的人从后排右边进攻
   return slots;
 }
 
@@ -427,8 +425,8 @@ function chooseSet(g, team, setter, forceId) {
 function pickSetter(g, team) {
   const b = g.ball, st = g.teams[team].find((q) => q.setter);
   if (st !== b.lastPlayer && st.down <= 0) return st;
-  const opp = g.teams[team].find((q) => q.role === 'OPP'); // 二传接了一传，由接应代传
-  if (opp !== b.lastPlayer && opp.down <= 0) return opp;
+  const rf = g.teams[team].find((q) => q.pos === 2); // 二传接了一传，由右前的人代传
+  if (rf && rf !== b.lastPlayer && rf.down <= 0) return rf;
   const spot = { x: side(team) * C.SET_X, z: rightZ(team) * C.SET_Z };
   let best = null, bd = Infinity;
   for (const q of g.teams[team]) {
@@ -488,8 +486,8 @@ function replan(g) {
         for (const q of g.teams[team]) {
           let dd = dist2d(q, land);
           if (q.setter) dd += 4;                         // 二传不抢第一球
-          if (isFront(q) && q.role === 'MB') dd += 1.2;  // 前排副攻专心拦网/快攻
-          if (q.role === 'OPP') dd += 0.4;
+          if (q.pos === 3) dd += 1.2;                    // 中前专心拦网/快攻
+          if (q.pos === 2) dd += 0.4;
           if (serveRecv && !isPasser(q)) dd += 3;        // 接发球由接球线负责
           if (q.down > 0) dd += 3;
           if (dd < bd) { bd = dd; best = q; }
@@ -568,14 +566,14 @@ export function aiTarget(g, p) {
   const land = g.landCache;
   if (b.inPlay && (b.touchTeam !== p.team || n === 0) && s * land.x > -0.4) {
     if (p.setter) return { x: s * C.SET_X, z: R * C.SET_Z };  // 二传先跑到传球位置
-    if (isFront(p) && p.role === 'MB') return { x: s * 2.2, z: 0 };
+    if (p.pos === 3) return { x: s * 2.2, z: 0 };
     if (isFront(p)) return { x: s * 3.6, z: base.z * 0.9 };
     return { x: s * 7, z: base.z };
   }
   if (b.inPlay && b.touchTeam === 1 - p.team) {
     if (isFront(p)) return plan.blockers.length ? { x: s * 3.2, z: base.z } : { x: s * 0.7, z: base.z * 0.8 };
     const az = plan.blockZ ?? 0;
-    if (p.role === 'OH') return { x: s * 8, z: az * 0.4 };
+    if (p.pos === 6) return { x: s * 8, z: az * 0.4 };
     return { x: s * 6.2, z: base.z + az * 0.25 };
   }
   return { x: isFront(p) ? s * 2.4 : s * 6.8, z: base.z };

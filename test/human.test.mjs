@@ -2,7 +2,7 @@
 // 玩家整场固定一个人，确认该位置的工作（发球、接球、舉球、扣球、拦网）都做得到、比赛不会卡住。
 // 执行：node test/human.test.mjs
 import { createGame, stepGame, setRng, timeDownTo, ballAt, side, aiTarget, BLOCK_APEX_T } from '../src/sim.js';
-import { C, LINEUP, ROLE_NAMES } from '../src/config.js';
+import { C, PLAYER_NUMS } from '../src/config.js';
 
 let seed = 7;
 setRng(() => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296));
@@ -45,10 +45,11 @@ let fail = 0;
 for (let role = 0; role < 6; role++) {
   const g = createGame({ difficulty: 'normal', role });
   const me = g.active;
-  const c = { serve: 0, hits: {}, sets: {}, blocks: 0, others: 0 };
+  const c = { serve: 0, hits: {}, sets: {}, blocks: 0, zones: new Set() };
   let steps = 0, k = 0;
   while (g.state !== 'gameover' && steps < 60 * 60 * 30) {
     if (g.active !== me) { console.error('操控的人被切换了'); fail++; break; }
+    c.zones.add(me.pos);
     stepGame(g, bot(g, k));
     for (const e of g.events) {
       if (e.type === 'serve' && e.human) c.serve++;
@@ -59,11 +60,10 @@ for (let role = 0; role < 6; role++) {
     g.events.length = 0;
     steps++;
   }
-  const r = LINEUP[role];
-  let ok = g.state === 'gameover' && c.serve > 0;
-  if (r === 'S') ok &&= (c.hits.set || 0) + (c.hits.bump || 0) > 10 && Object.keys(c.sets).length >= 3;
+  let ok = g.state === 'gameover' && c.serve > 0 && c.zones.size >= 3; // 有跟着轮转到不同区域
+  if (me.setter) ok &&= (c.hits.set || 0) + (c.hits.bump || 0) > 10 && Object.keys(c.sets).length >= 3;
   else ok &&= (c.hits.spike || 0) > 0;
-  console.log(`${ROLE_NAMES[r]} #${me.num}`, JSON.stringify({ score: g.score, ...c }), ok ? 'ok' : 'FAIL');
+  console.log(`${me.setter ? '二传 ' : ''}#${me.num} 开局${role + 1}号位`, JSON.stringify({ score: g.score, ...c, zones: [...c.zones].sort() }), ok ? 'ok' : 'FAIL');
   if (!ok) fail++;
 }
 console.log(fail ? 'FAIL' : 'PASS');

@@ -1,5 +1,5 @@
 // 主程式：选单、游戏回圈（固定 60Hz 模拟）、把事件转成音效、特效和提示文字。
-import { C, DIFF, TACTICS, LINEUP, ROLE_NAMES, ROLE_DESC } from './config.js';
+import { C, DIFF, TACTICS, PLAYER_NUMS, ZONE_NAMES, ZONE_DUTY, SETTER_DUTY } from './config.js';
 import { createGame, stepGame, setTactic } from './sim.js';
 import { createRenderer } from './render.js';
 import { createInput } from './input.js';
@@ -21,9 +21,8 @@ let assist = store.get('cv_assist') === null ? DIFF[difficulty].assist : store.g
 let winScore = Number(store.get('cv_win')) === 25 ? 25 : 15;
 let tactic = 'auto';
 let role = Number(store.get('cv_role'));
-if (!(role >= 0 && role < 6)) role = 1;
-const NUMS = [1, 7, 4, 9, 12, 5];
-const START = ['开局后排', '开局前排', '开局前排', '开局前排', '开局后排', '开局后排'];
+if (!(role >= 0 && role < 6)) role = 1; // role = 选的是开局在几号位的人（0 = 1号位）
+let lastZone = 0;
 
 let game = null;
 let paused = true;
@@ -89,13 +88,26 @@ function startGame() {
   updateScore();
   $('#hud').classList.add('on');
   $('#diffLabel').textContent = `${DIFF[difficulty].name} · ${winScore} 分${assist ? ' · 接球辅助' : ''}`;
-  $('#roleLabel').textContent = `你是：${ROLE_NAMES[LINEUP[role]]} #${NUMS[role]}`;
-  if (LINEUP[role] === 'S') toast(input.isTouch ? '你是二传：传球时摇杆方向选战术' : '你是二传：传球时按方向键选战术', 2.4, 'small');
+  lastZone = 0;
+  updateZoneLabel();
   show(null);
   paused = false;
   acc = 0;
   last = performance.now();
   serveHint();
+}
+
+function zoneText(p) {
+  return p.setter ? `你是二传 #${p.num} · 现在在 ${p.pos}号位（${ZONE_NAMES[p.pos]}）` : `你 #${p.num} · 现在在 ${p.pos}号位（${ZONE_NAMES[p.pos]}）`;
+}
+// 跟着轮转：显示现在在几号位、要做什么
+function updateZoneLabel() {
+  const me = game.active;
+  if (!me || me.pos === lastZone) return;
+  const first = lastZone === 0;
+  lastZone = me.pos;
+  $('#roleLabel').textContent = zoneText(me);
+  if (!first) toast(`轮转！你到 ${me.pos}号位（${ZONE_NAMES[me.pos]}）：${me.setter ? '照样负责传球' : ZONE_DUTY[me.pos]}`, 2.2, 'small');
 }
 
 function serveHint() {
@@ -186,6 +198,7 @@ function frame(now) {
       acc -= C.DT;
     }
     handleEvents();
+    if (game.state === 'serve') updateZoneLabel(); // 得分提示播完、进入下一球时才显示轮转
   }
   if (game) {
     const info = view.render(game, paused ? 0 : dt);
@@ -216,7 +229,12 @@ function renderIdle(dt) {
 
 // ---------- 选单 ----------
 const rolesEl = $('#roles');
-rolesEl.innerHTML = LINEUP.map((r, i) => `<button data-role="${i}">${ROLE_NAMES[r]} #${NUMS[i]}<small>${START[i]}</small></button>`).join('');
+// 球场图：上面是网，前排 4 3 2，下面后排 5 6 1
+const zoneBtn = (pos) => {
+  const i = pos - 1, setter = i === 0;
+  return `<button data-role="${i}" class="${setter ? 'setter' : ''}">#${PLAYER_NUMS[i]}<small>${pos}号位 ${ZONE_NAMES[pos]}${setter ? ' · 二传' : ''}</small></button>`;
+};
+rolesEl.innerHTML = [4, 3, 2].map(zoneBtn).join('') + '<div class="attackline"></div>' + [5, 6, 1].map(zoneBtn).join('');
 for (const b of rolesEl.querySelectorAll('button')) b.addEventListener('click', () => {
   role = Number(b.dataset.role);
   store.set('cv_role', String(role));
@@ -225,7 +243,10 @@ for (const b of rolesEl.querySelectorAll('button')) b.addEventListener('click', 
 
 function refreshMenu() {
   for (const b of rolesEl.querySelectorAll('button')) b.classList.toggle('sel', Number(b.dataset.role) === role);
-  $('#roleDesc').textContent = ROLE_DESC[LINEUP[role]];
+  const pos = role + 1;
+  $('#roleDesc').textContent = role === 0
+    ? `#1 开局在 1号位（右后）。${SETTER_DUTY}。`
+    : `#${PLAYER_NUMS[role]} 开局在 ${pos}号位（${ZONE_NAMES[pos]}）：${ZONE_DUTY[pos]}。会跟着轮转，转到哪里就做那里的工作。`;
   for (const b of document.querySelectorAll('[data-diff]')) b.classList.toggle('sel', b.dataset.diff === difficulty);
   for (const b of document.querySelectorAll('[data-win]')) b.classList.toggle('sel', Number(b.dataset.win) === winScore);
   $('#btnAssist').textContent = `接球辅助：${assist ? '开' : '关'}`;
