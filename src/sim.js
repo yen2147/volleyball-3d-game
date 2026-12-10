@@ -1,10 +1,17 @@
-// 比赛模拟：不依赖画面，可以在 Node 里跑测试（见 test/sim.test.mjs）。
-// main.js 每个固定步长呼叫 stepGame(g, input)，再读 g 的状态来画画面，读 g.events 来播音效和提示。
-import { C, DIFF } from './config.js';
+// 比赛模拟（6 对 6）：不依赖画面，可以在 Node 里跑测试（见 test/）。
+// main.js 每个固定步长呼叫 stepGame(g, input)，再读 g 的状态来画画面，读 g.events 来播音效和特效。
+//
+// 规则重点：轮转（6 个位置）、每队 3 次触球（拦网不算）、后排进攻要在进攻线后起跳、落地得分制。
+// 玩家操控「当下轮到的人」：接球（没开接球辅助时）、进攻手、拦网手、发球员会自动切换。
+import { C, DIFF, TACTICS } from './config.js';
 
 export const side = (team) => (team === 0 ? -1 : 1);
+export const rightZ = (team) => -side(team); // 该队面向球网时，右手边的 z 方向
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const APEX_T = C.JUMP_V / C.PG; // 起跳到最高点的时间
+export const APEX_T = C.JUMP_V / C.PG;
+export const BLOCK_APEX_T = C.BLOCK_V / C.PG;
+export const isFront = (p) => p.pos === 2 || p.pos === 3 || p.pos === 4;
+const dist2d = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 let rng = Math.random;
 export function setRng(fn) { rng = fn; }
@@ -15,14 +22,12 @@ function gauss() {
 }
 
 // ---------- 弹道工具 ----------
-// 吊球：从 p 飞到 t，最高点高度 apex
 function lob(p, t, apex) {
   apex = Math.max(apex, p.y + 0.2, t.y + 0.2);
   const vy = Math.sqrt(2 * C.G * (apex - p.y));
   const T = vy / C.G + Math.sqrt((2 * (apex - t.y)) / C.G);
   return { x: (t.x - p.x) / T, y: vy, z: (t.z - p.z) / T };
 }
-// 直线型（扣球）：用时间 T 从 p 飞到 t
 function drive(p, t, T) {
   return { x: (t.x - p.x) / T, y: (t.y - p.y + 0.5 * C.G * T * T) / T, z: (t.z - p.z) / T };
 }
@@ -32,7 +37,6 @@ function heightAtX(p, v, x) {
   if (t < 0) return null;
   return p.y + v.y * t - 0.5 * C.G * t * t;
 }
-// 过网吊球：高度不够就把最高点往上加
 function overNet(p, t, apex) {
   let v = lob(p, t, apex);
   for (let k = 0; k < 24; k++) {
@@ -43,19 +47,18 @@ function overNet(p, t, apex) {
   }
   return v;
 }
-function spikeVel(p, t) {
+function spikeVel(p, t, speed) {
   const tt = { ...t };
   for (let k = 0; k < 14; k++) {
     const d = Math.hypot(tt.x - p.x, tt.z - p.z);
-    const T = Math.max(0.32, d / 17) * (1 + k * 0.07);
+    const T = Math.max(0.3, d / speed) * (1 + k * 0.07);
     const v = drive(p, tt, T);
     const h = heightAtX(p, v, 0);
     if (h !== null && h > C.NET_H + C.BALL_R + 0.06) return v;
-    if (Math.abs(tt.x) < C.HL - 0.6) tt.x += Math.sign(tt.x) * 0.4; // 打深一点
+    if (Math.abs(tt.x) < C.HL - 0.6) tt.x += Math.sign(tt.x) * 0.4;
   }
   return overNet(p, tt, p.y + 1);
 }
-// 球从现在起下降到高度 h 的时间（到不了就回 null）
 export function timeDownTo(b, h) {
   const disc = b.v.y * b.v.y + 2 * C.G * (b.p.y - h);
   if (disc < 0) return null;
@@ -74,72 +77,96 @@ export function inCourt(x, z, margin = 0) {
 }
 
 // ---------- 建立比赛 ----------
+// 位置 1~6 的基本站位：[离网距离, 往右手边的距离]
+const POS_BASE = { 1: [7, 3], 2: [2.6, 3], 3: [2.6, 0], 4: [2.6, -3], 5: [7, -3], 6: [7.8, 0] };
+const NUMS = [1, 7, 4, 9, 12, 5];
+
+function emptyPlan() {
+  return { receiver: null, miss: false, spike: false, t0: 0, n: 0, set: null, setDone: false,
+    blockers: [], blockSpot: {}, blockJit: {}, blockZ: null, decoys: [], diveTried: false };
+}
+
 export function createGame(opts = {}) {
+  const diff = DIFF[opts.difficulty] || DIFF.normal;
   const g = {
-    diff: DIFF[opts.difficulty] || DIFF.normal,
+    diff,
+    mateDiff: DIFF.normal,
     allAI: !!opts.allAI,
+    assist: opts.assist ?? diff.assist,
     win: opts.win || C.WIN,
+    tactic: 'auto',
     score: [0, 0],
     servingTeam: 0,
-    serverIdx: [0, 0],
     server: null,
     state: 'serve', // serve | rally | dead | gameover
     timer: 0,
     time: 0,
+    hitstop: 0,
+    pend: { hit: false, jump: false, dive: false },
     winner: null,
     rallyHits: 0,
     events: [],
-    plan: [null, null],
+    plan: [emptyPlan(), emptyPlan()],
     players: [],
+    teams: [[], []],
+    active: null,
+    landCache: { x: 0, y: 0, z: 0, t: 0 },
     ball: {
       p: { x: 0, y: 1, z: 0 }, v: { x: 0, y: 0, z: 0 }, spin: 0,
       inPlay: false, touchTeam: null, touches: 0, lastPlayer: null, lastTeam: null,
-      flightT: 0, netTouched: false,
+      flightT: 0, netTouched: false, blockable: false, lastKind: null,
     },
   };
   for (let team = 0; team < 2; team++) {
-    for (let idx = 0; idx < 2; idx++) {
-      g.players.push({
-        id: team * 2 + idx, team, idx, x: 0, z: 0, y: 0, vy: 0, speed: 0,
-        human: !g.allAI && team === 0 && idx === 0,
-        anim: null, animT: 0, hitBuf: 0,
-      });
+    for (let i = 0; i < 6; i++) {
+      const p = {
+        id: team * 6 + i, team, num: NUMS[i], setter: i === 0, pos: i + 1,
+        x: 0, z: 0, y: 0, vy: 0, speed: 0, anim: null, animT: 0, hitBuf: 0,
+        dive: 0, down: 0, ddx: 0, ddz: 0, takeoffX: 0, decoyed: false,
+      };
+      g.players.push(p);
+      g.teams[team].push(p);
     }
   }
   setupServe(g);
   return g;
 }
 
-export const partner = (g, p) => g.players.find((q) => q.team === p.team && q !== p);
-const teamPlayers = (g, team) => g.players.filter((q) => q.team === team);
-export const humanPlayer = (g) => g.players.find((p) => p.human) || null;
+const D = (g, team) => (g.allAI || team === 1 ? g.diff : g.mateDiff);
+export const humanPlayer = (g) => g.active;
 
-function basePos(p) {
-  const s = side(p.team);
-  return { x: s * 5.2, z: p.idx === 0 ? -2 : 2 };
+export function basePos(p) {
+  const s = side(p.team), R = rightZ(p.team), [bx, bz] = POS_BASE[p.pos];
+  return { x: s * bx, z: R * bz };
 }
 
 function setupServe(g) {
-  const t = g.servingTeam, s = side(t);
+  const t = g.servingTeam;
   for (const p of g.players) {
     const b = basePos(p);
-    p.x = b.x; p.z = b.z; p.y = 0; p.vy = 0; p.anim = null; p.hitBuf = 0;
+    Object.assign(p, { x: b.x, z: b.z, y: 0, vy: 0, anim: null, hitBuf: 0, dive: 0, down: 0, speed: 0, decoyed: false });
   }
-  const sv = g.players.find((p) => p.team === t && p.idx === g.serverIdx[t]);
-  sv.x = s * (C.HL + 0.9);
-  sv.z = sv.idx === 0 ? -1.2 : 1.2;
-  const mate = partner(g, sv);
-  mate.x = s * 2.6;
-  mate.z = -sv.z * 0.8;
+  for (const p of g.teams[t]) if (isFront(p)) p.x = side(t) * 1.0;
+  for (const p of g.teams[1 - t]) {
+    const s = side(p.team), R = rightZ(p.team);
+    if (p.setter) { p.x = s * 1.5; p.z = R * 1.5; }
+    else if (isFront(p)) p.x = s * 4.6;
+    else p.x = s * 7;
+  }
+  const sv = g.teams[t].find((p) => p.pos === 1);
+  sv.x = side(t) * (C.HL + 0.9);
+  sv.z = rightZ(t) * 2.2;
   g.server = sv;
   const b = g.ball;
-  Object.assign(b, { inPlay: false, touchTeam: null, touches: 0, lastPlayer: null, lastTeam: null, flightT: 0, netTouched: false });
+  Object.assign(b, { inPlay: false, touchTeam: null, touches: 0, lastPlayer: null, lastTeam: null,
+    flightT: 0, netTouched: false, blockable: false, lastKind: null });
   b.v = { x: 0, y: 0, z: 0 };
   holdBall(g);
-  g.plan = [null, null];
+  g.plan = [emptyPlan(), emptyPlan()];
   g.state = 'serve';
   g.timer = 0;
   g.rallyHits = 0;
+  g.active = !g.allAI && t === 0 ? sv : g.allAI ? null : g.active;
 }
 
 function holdBall(g) {
@@ -148,237 +175,520 @@ function holdBall(g) {
 }
 
 function serve(g, aim) {
-  const sv = g.server, s = side(sv.team);
-  const from = { x: sv.x - s * 0.3, y: 2.55, z: sv.z };
-  let tx, tz;
-  if (sv.human && aim) {
-    tx = -s * (4.6 + aim.fwd * 2.4);
-    tz = aim.side * 2.8;
-  } else {
-    tx = -s * (3 + rng() * 4);
-    tz = (rng() * 2 - 1) * 2.8;
+  const sv = g.server, s = side(sv.team), d = D(g, sv.team);
+  const human = sv === g.active;
+  const from = { x: sv.x - s * 0.3, y: 2.6, z: sv.z };
+  let tx, tz, apex = 3.7 + rng() * 0.5;
+  if (human && aim) { tx = -s * (5 + aim.fwd * 3); tz = aim.side * 3.4; }
+  else {
+    tx = -s * (3 + rng() * 5);
+    tz = (rng() * 2 - 1) * 3.4;
+    if (d === DIFF.hard && rng() < 0.35) apex = 3.0; // 跳发：比较平、比较快
   }
-  const err = sv.human ? 0.35 : g.diff.aiErr * 0.8;
+  const err = human ? 0.4 : d.aiErr * 0.8;
   tx += gauss() * err; tz += gauss() * err;
   const b = g.ball;
   b.p = from;
-  b.v = overNet(from, { x: tx, y: C.BALL_R, z: tz }, 3.6 + rng() * 0.6);
+  b.v = overNet(from, { x: tx, y: C.BALL_R, z: tz }, apex);
   b.spin = 8;
-  b.inPlay = true;
-  b.lastTeam = sv.team;
-  b.lastPlayer = sv;
-  b.touchTeam = sv.team;
-  b.touches = 3; // 发球后同队不能再碰
-  b.flightT = 0;
-  b.netTouched = false;
+  Object.assign(b, { inPlay: true, lastTeam: sv.team, lastPlayer: sv, touchTeam: sv.team, touches: 3,
+    flightT: 0, netTouched: false, blockable: false, lastKind: 'serve' });
   sv.anim = 'spike'; sv.animT = 0;
   g.state = 'rally';
-  g.events.push({ type: 'serve', team: sv.team, human: sv.human });
+  g.hitstop = 0.03;
+  g.events.push({ type: 'serve', team: sv.team, human, x: from.x, y: from.y, z: from.z });
   replan(g);
 }
 
 // ---------- 击球 ----------
+function reachR(g, p) {
+  return C.REACH_R * (p === g.active ? 1.2 : 1) * (diving(p) ? 1.35 : 1);
+}
+
+// 扑出去的途中，以及刚落地的一瞬间，都还能把球救起来
+const diving = (p) => p.dive > 0 || p.down > C.DOWN_T - 0.15;
+
 export function canHit(g, p) {
   const b = g.ball;
-  if (g.state !== 'rally' || !b.inPlay) return false;
+  if (g.state !== 'rally' || !b.inPlay || (p.down > 0 && !diving(p))) return false;
   if (b.lastPlayer === p) return false;
   const n = b.touchTeam === p.team ? b.touches : 0;
   if (n >= 3) return false;
-  if (side(p.team) * b.p.x < -0.15) return false; // 球在对面
-  if (b.flightT < 0.1) return false;
-  const r = C.REACH_R * (p.human ? 1.2 : 1);
+  if (side(p.team) * b.p.x < -0.15) return false;
+  if (b.flightT < 0.08) return false;
+  const r = reachR(g, p);
   const dx = b.p.x - p.x, dz = b.p.z - p.z;
   if (dx * dx + dz * dz > r * r) return false;
-  return b.p.y >= C.REACH_LOW && b.p.y <= C.REACH_TOP + p.y + 0.15;
+  const low = diving(p) ? 0.02 : C.REACH_LOW;
+  return b.p.y >= low && b.p.y <= C.REACH_TOP + p.y + 0.15;
+}
+
+// 玩家击球的时机好坏（0~1）：接球看高度与距离，扣球看是不是在最高点附近
+function quality(g, p) {
+  const b = g.ball, r = reachR(g, p), d = Math.hypot(b.p.x - p.x, b.p.z - p.z) / r;
+  let q;
+  if (p.y > 0.25) q = 1 - Math.min(1, Math.abs(p.vy) / C.JUMP_V) * 0.6 - d * 0.4;
+  else if (diving(p)) q = 0.5;
+  else q = 1 - Math.min(1, Math.abs(b.p.y - 0.95) / 1.2) * 0.55 - d * 0.45;
+  return clamp(q, 0, 1);
 }
 
 function pickOpenSpot(g, team) {
-  // 电脑挑离对手最远的落点
-  const s = side(team), opp = teamPlayers(g, 1 - team);
+  const s = side(team), opp = g.teams[1 - team];
   let best = null, bestD = -1;
-  for (let k = 0; k < 8; k++) {
-    const c = { x: -s * (2.5 + rng() * (C.HL - 3.5)), z: (rng() * 2 - 1) * (C.HW - 0.9) };
-    const d = Math.min(...opp.map((o) => Math.hypot(o.x - c.x, o.z - c.z)));
+  for (let k = 0; k < 10; k++) {
+    const c = { x: -s * (2 + rng() * (C.HL - 3)), z: (rng() * 2 - 1) * (C.HW - 0.8) };
+    const d = Math.min(...opp.map((o) => dist2d(o, c)));
     if (d > bestD) { bestD = d; best = c; }
   }
   return best;
 }
 
-function hitBall(g, p, aim) {
-  const b = g.ball, s = side(p.team), mate = partner(g, p);
+const HITSTOP = { spike: 0.075, dig: 0.045, dive: 0.05, bump: 0.025, tip: 0.02 };
+
+function hitBall(g, p, aim, q) {
+  const b = g.ball, s = side(p.team), R = rightZ(p.team), d = D(g, p.team), plan = g.plan[p.team];
   const n = b.touchTeam === p.team ? b.touches : 0;
   const incoming = Math.hypot(b.v.x, b.v.y, b.v.z);
-  let err = p.human ? 0.3 : g.diff.aiErr;
-  if (n === 0 && incoming > 13) err *= 1.7; // 接扣球比较难
+  const human = p === g.active;
+  const isDive = diving(p);
+  let err = human ? 0.45 * (0.35 + (1 - (q ?? 0.6)) * 1.5) : d.aiErr;
+  if (n === 0 && incoming > 13) err *= 1.6;
+  if (isDive) err *= 1.5;
   const from = { ...b.p };
   const overhead = b.p.y > 1.8;
-  let kind, v;
+  const canSpike = p.y > 0.25 && Math.abs(b.p.x) < 4.3 && b.p.y > C.NET_H + 0.2
+    && (isFront(p) || Math.abs(p.takeoffX) >= C.ATTACK_LINE - 0.15);
+  let kind, v, power = 0, t;
 
-  if (p.y > 0.3 && Math.abs(b.p.x) < 3.8 && b.p.y > C.NET_H + 0.2) {
-    kind = 'spike';
-    let t;
-    if (p.human && aim) t = { x: -s * (5 + aim.fwd * 2.2), z: aim.side * 3 };
-    else t = pickOpenSpot(g, p.team);
-    t.x += gauss() * err * 0.8; t.z += gauss() * err * 0.8;
-    v = spikeVel(from, { x: t.x, y: C.BALL_R, z: t.z });
+  if (canSpike) {
+    const tipShot = human ? !!aim && aim.fwd < -0.6 : rng() < 0.12;
+    if (tipShot) {
+      kind = 'tip';
+      t = { x: -s * (1.4 + rng() * 1.4), z: human && aim ? aim.side * 3 : (rng() * 2 - 1) * 3.5 };
+      v = overNet(from, { x: t.x, y: C.BALL_R, z: t.z }, Math.max(from.y + 0.3, C.NET_H + 1.0));
+    } else {
+      kind = 'spike';
+      t = human && aim ? { x: -s * (5.5 + aim.fwd * 2.5), z: aim.side * 3.4 } : pickOpenSpot(g, p.team);
+      t.x += gauss() * err * 0.8; t.z += gauss() * err * 0.8;
+      power = human ? 15 + (q ?? 0.6) * 8 : 14 + rng() * 3 + (d === DIFF.hard ? 2 : 0);
+      v = spikeVel(from, { x: t.x, y: C.BALL_R, z: t.z }, power);
+    }
   } else if (n === 0) {
-    kind = overhead ? 'set' : 'bump';
-    const t = { x: s * C.SET_X + gauss() * err * 0.7, y: 2.0, z: gauss() * err };
-    v = lob(from, t, 3.9 + rng() * 0.4);
+    kind = isDive ? 'dive' : incoming > 12 ? 'dig' : overhead ? 'set' : 'bump';
+    t = { x: s * C.SET_X + gauss() * err * 0.7, y: 2.1, z: R * C.SET_Z + gauss() * err };
+    v = lob(from, t, (kind === 'dig' || isDive ? 4.4 : 3.9) + rng() * 0.4);
   } else if (n === 1) {
     kind = overhead ? 'set' : 'bump';
-    const t = { x: s * C.ATTACK_X + gauss() * err * 0.5, y: 3.0, z: clamp(mate.z, -2.8, 2.8) + gauss() * err * 0.6 };
-    v = lob(from, t, 4.8 + rng() * 0.4);
+    const st = plan.receiver === p && plan.set ? plan.set : null;
+    if (st) {
+      t = { ...st.target };
+      t.x += gauss() * err * 0.4; t.z += gauss() * err * 0.5;
+      v = lob(from, t, st.apex);
+      plan.setDone = true;
+      g.events.push({ type: 'set', team: p.team, tac: st.tac.id, name: st.tac.name });
+    } else {
+      v = lob(from, { x: s * 1.0, y: C.CONTACT_H, z: -R * 3.3 }, 5.6);
+    }
   } else {
     kind = overhead ? 'set' : 'bump';
-    let t;
-    if (p.human && aim) t = { x: -s * (4.6 + aim.fwd * 2.4), z: aim.side * 3 };
-    else t = pickOpenSpot(g, p.team);
+    t = human && aim ? { x: -s * (5 + aim.fwd * 3), z: aim.side * 3.4 } : pickOpenSpot(g, p.team);
     t.x += gauss() * err; t.z += gauss() * err;
     v = overNet(from, { x: t.x, y: C.BALL_R, z: t.z }, 4.0);
   }
 
   b.v = v;
-  b.spin = kind === 'spike' ? 14 : 5;
+  b.spin = kind === 'spike' ? 16 : 5;
   if (b.touchTeam !== p.team) { b.touchTeam = p.team; b.touches = 0; }
   b.touches++;
-  b.lastPlayer = p;
-  b.lastTeam = p.team;
-  b.flightT = 0;
-  b.netTouched = false;
-  p.anim = kind; p.animT = 0; p.hitBuf = 0;
+  Object.assign(b, { lastPlayer: p, lastTeam: p.team, flightT: 0, netTouched: false,
+    blockable: kind === 'spike' || kind === 'tip', lastKind: kind });
+  p.anim = isDive ? 'dive' : kind; p.animT = 0; p.hitBuf = 0;
   g.rallyHits++;
-  g.events.push({ type: 'hit', kind, team: p.team, human: p.human, touch: b.touches });
+  g.hitstop = HITSTOP[kind] || 0;
+  g.events.push({ type: 'hit', kind, team: p.team, human, q: human ? q : null, power,
+    x: from.x, y: from.y, z: from.z, low: from.y < 0.55, touch: b.touches });
   replan(g);
 }
 
-// ---------- 电脑的计划（每次球的轨迹改变时重算） ----------
-function replan(g) {
-  const b = g.ball, land = predictLand(b);
-  const incoming = Math.hypot(b.v.x, b.v.y, b.v.z);
-  for (let team = 0; team < 2; team++) {
-    const s = side(team);
-    const n = b.touchTeam === team ? b.touches : 0;
-    const plan = { receiver: null, miss: false, spike: false, t0: g.time, n };
-    if (b.inPlay && n < 3) {
-      if (b.touchTeam === team && n >= 1) {
-        plan.receiver = partner(g, b.lastPlayer);
-      } else if (b.touchTeam !== team && s * land.x > -0.4) {
-        let best = null, bestD = Infinity;
-        for (const p of teamPlayers(g, team)) {
-          const d = Math.hypot(p.x - land.x, p.z - land.z);
-          if (d < bestD) { bestD = d; best = p; }
-        }
-        plan.receiver = best;
-        // 明显出界的球，电脑会放掉（简单难度偶尔还是会去接）
-        if (!best.human && !inCourt(land.x, land.z, -0.1) && !inCourt(land.x, land.z, 0.5)) {
-          if (rng() > (g.diff === DIFF.easy ? 0.3 : 0.05)) plan.receiver = null;
-        }
-      }
-      const r = plan.receiver;
-      if (r && !r.human) {
-        plan.miss = rng() < g.diff.aiMiss * (incoming > 13 ? 2 : 1) * (n === 0 ? 1 : 0.4);
-        plan.spike = n === 2 && rng() < g.diff.spike;
-      }
-    }
-    g.plan[team] = plan;
+// ---------- 拦网 ----------
+function checkBlock(g) {
+  const b = g.ball;
+  if (!b.inPlay || !b.blockable || Math.abs(b.p.x) > 0.45) return;
+  const def = 1 - b.lastTeam, ds = side(def);
+  if (Math.sign(b.v.x) !== ds) return;
+  for (const p of g.teams[def]) {
+    if (!isFront(p) || p.y < 0.25 || Math.abs(p.x) > 1.0) continue;
+    const handTop = C.REACH_TOP + p.y + 0.3;
+    const dz = b.p.z - p.z;
+    if (Math.abs(dz) > 0.55 || b.p.y < C.NET_H - 0.05 || b.p.y > handTop) continue;
+    doBlock(g, p, dz, handTop);
+    return;
   }
 }
 
-// 球员该站的点（电脑用；人类的队友也用这个）
-function aiTarget(g, p) {
-  const b = g.ball, s = side(p.team), plan = g.plan[p.team];
-  if (g.state === 'serve') {
-    if (p === g.server) return { x: p.x, z: p.z };
-    if (p.team === g.servingTeam) return { x: s * 2.6, z: -g.server.z * 0.8 };
-    return basePos(p);
+function doBlock(g, p, dz, handTop) {
+  const b = g.ball, def = p.team, ds = side(def), att = b.lastTeam, as = side(att);
+  const a = Math.abs(dz) / 0.55;                        // 0 = 正中手心，1 = 手边缘
+  const timing = clamp((handTop - b.p.y) / 0.8, 0, 1);   // 手越高过球越好
+  const mates = g.teams[def].filter((q) => q !== p && q.y > 0.25 && Math.abs(q.z - p.z) < 1.2 && Math.abs(q.x) < 1).length;
+  const killP = clamp((0.56 - a * 0.5) * (0.5 + timing * 0.5) + mates * 0.08, 0.04, 0.8);
+  const r = rng();
+  let result;
+  if (r < killP) {
+    result = 'kill';      // 拦死：球弹回对方场地
+    b.p.x = as * 0.3;
+    b.v = { x: as * (2.5 + rng() * 2.5), y: -1 - rng() * 2, z: b.v.z * 0.2 + gauss() * 1.2 };
+  } else if (a > 0.7 && rng() < 0.5) {
+    result = 'out';       // 打手出界
+    b.v = { x: b.v.x * 0.6, y: 2.5 + rng(), z: Math.sign(dz || 1) * (5 + rng() * 2) };
+  } else {
+    result = 'touch';     // 撑起来：球减速飞向己方，拦网不算一次触球
+    b.p.x = ds * 0.3;
+    b.v = { x: ds * (1.5 + rng() * 2), y: 3 + rng() * 2.5, z: b.v.z * 0.3 + gauss() * 0.8 };
   }
-  if (g.state !== 'rally' || !plan) return basePos(p);
-  const n = b.touchTeam === p.team ? b.touches : 0;
+  Object.assign(b, { touchTeam: def, touches: 0, lastPlayer: null, lastTeam: def, blockable: false,
+    flightT: 0, netTouched: false, lastKind: 'block-' + result });
+  b.spin = 10;
+  p.anim = 'block'; p.animT = 0;
+  g.hitstop = result === 'kill' ? 0.09 : 0.05;
+  g.events.push({ type: 'block', result, team: def, human: p === g.active, x: b.p.x, y: b.p.y, z: b.p.z });
+  replan(g);
+}
 
-  if (plan.receiver === p) {
-    // 去球会下降到可击球高度的位置
-    if (g.time - plan.t0 < (plan.n === 0 ? g.diff.react : 0.05)) return { x: p.x, z: p.z };
-    let h = plan.n === 1 ? 1.9 : 1.1;
-    if (plan.spike) h = C.REACH_TOP + 0.75;
-    let t = timeDownTo(b, h);
-    if (t === null) { plan.spike = false; t = timeDownTo(b, 1.1) ?? 0; }
-    const q = ballAt(b, t);
-    return { x: q.x + s * 0.3, z: q.z };
+// ---------- 战术与计划（每次球的轨迹改变时重算） ----------
+function attackSlots(g, team, setter) {
+  const ps = g.teams[team];
+  const byPos = (k) => ps.find((q) => q.pos === k);
+  const front = [4, 3, 2].map(byPos).filter((q) => q !== setter);
+  const slots = { L: null, M: null, R: null, P: null, Rback: false };
+  if (front.length === 3) [slots.L, slots.M, slots.R] = front;
+  else {
+    [slots.L, slots.M] = front;
+    const rb = byPos(1);
+    if (rb !== setter) { slots.R = rb; slots.Rback = true; }
   }
-  const recv = plan.receiver;
-  if (recv && recv.team === p.team) {
-    if (n === 0) return { x: s * C.SET_X, z: recv.z > 0 ? -0.6 : 0.6 };      // 准备二传
-    if (n === 1) return { x: s * (C.ATTACK_X + 2.2), z: clamp(p.z, -2.6, 2.6) }; // 准备进攻
-    if (n === 2) return { x: s * 4.2, z: -recv.z * 0.5 };                     // 补位
+  const p6 = byPos(6), p5 = byPos(5);
+  slots.P = p6 !== setter && p6 !== slots.R ? p6 : p5 !== setter ? p5 : null;
+  return slots;
+}
+
+export function slotTarget(team, tac, back) {
+  return { x: side(team) * (back ? 3.4 : tac.x), y: C.CONTACT_H, z: rightZ(team) * tac.z };
+}
+
+function chooseSet(g, team, setter) {
+  const slots = attackSlots(g, team, setter);
+  const avail = TACTICS.filter((t) => t.slot && slots[t.slot]);
+  let id = team === 0 && !g.allAI ? g.tactic : 'auto';
+  if (!setter.setter) id = 'high'; // 二传没办法传时，由别人救急传高球
+  let tac = avail.find((t) => t.id === id);
+  if (!tac) {
+    const d = D(g, team), R = rightZ(team);
+    const oppFront = g.teams[1 - team].filter(isFront);
+    const base = { high: 3, quick: 2, right: 2, pipe: 1 };
+    const w = avail.map((t) => {
+      const m = Math.min(...oppFront.map((o) => Math.abs(o.z - R * t.z)));
+      return base[t.id] * (1 + d.smart * m);
+    });
+    let r = rng() * w.reduce((a, c) => a + c, 0);
+    tac = avail[avail.length - 1];
+    for (let i = 0; i < avail.length; i++) { r -= w[i]; if (r <= 0) { tac = avail[i]; break; } }
   }
-  return basePos(p);
+  const back = tac.slot === 'R' && slots.Rback;
+  return { tac, attacker: slots[tac.slot], target: slotTarget(team, tac, back), apex: tac.apex + (back ? 0.3 : 0), slots };
+}
+
+function pickSetter(g, team) {
+  const b = g.ball, st = g.teams[team].find((q) => q.setter);
+  if (st !== b.lastPlayer && st.down <= 0) return st;
+  const spot = { x: side(team) * C.SET_X, z: rightZ(team) * C.SET_Z };
+  let best = null, bd = Infinity;
+  for (const q of g.teams[team]) {
+    if (q === b.lastPlayer) continue;
+    const d = dist2d(q, spot) + (isFront(q) ? 0 : 1) + (q.down > 0 ? 3 : 0);
+    if (d < bd) { bd = d; best = q; }
+  }
+  return best;
+}
+
+function chooseBlockers(g, team, plan, cp, tc) {
+  const d = D(g, team);
+  const spd = C.MOVE * (team === 1 ? d.aiSpeed : 0.95) * 0.95;
+  const tAvail = Math.max(0, tc - d.blockReact - BLOCK_APEX_T * 0.7);
+  const cand = g.teams[team].filter(isFront).map((p) => ({ p, dz: Math.abs(p.z - cp.z) })).sort((a, b) => a.dz - b.dz);
+  const bl = cand.filter((e, i) => i === 0 || e.dz - 0.6 <= spd * tAvail).slice(0, 3).map((e) => e.p);
+  bl.sort((a, b) => a.z - b.z);
+  const offs = bl.length === 1 ? [0] : bl.length === 2 ? [-0.33, 0.33] : [-0.64, 0, 0.64];
+  bl.forEach((p, i) => {
+    plan.blockSpot[p.id] = clamp(cp.z + offs[i], -C.HW + 0.2, C.HW - 0.2);
+    plan.blockJit[p.id] = gauss() * d.blockJitter;
+  });
+  plan.blockers = bl;
+  plan.blockZ = cp.z;
+}
+
+function replan(g) {
+  const b = g.ball, land = predictLand(b);
+  const incoming = Math.hypot(b.v.x, b.v.y, b.v.z);
+  const prev = g.plan;
+  const plans = [emptyPlan(), emptyPlan()];
+  for (let team = 0; team < 2; team++) {
+    const s = side(team), d = D(g, team), plan = plans[team];
+    const n = b.touchTeam === team ? b.touches : 0;
+    plan.t0 = g.time;
+    plan.n = n;
+    if (b.inPlay && n < 3) {
+      if (b.touchTeam === team && n === 1) {
+        plan.receiver = pickSetter(g, team);
+        plan.set = chooseSet(g, team, plan.receiver);
+      } else if (b.touchTeam === team && n === 2) {
+        const pv = prev[team].set;
+        const tc = timeDownTo(b, C.CONTACT_H) ?? timeDownTo(b, 1.2) ?? 0;
+        const cp = ballAt(b, tc);
+        if (pv && pv.attacker && pv.attacker !== b.lastPlayer) plan.receiver = pv.attacker;
+        else {
+          let best = null, bd = Infinity;
+          for (const q of g.teams[team]) if (q !== b.lastPlayer && dist2d(q, cp) < bd) { bd = dist2d(q, cp); best = q; }
+          plan.receiver = best;
+        }
+        plan.set = pv;
+        plan.setDone = true;
+        if (pv && pv.tac.id !== 'quick' && pv.slots.M && pv.slots.M !== plan.receiver) plan.decoys = [pv.slots.M];
+      } else if ((b.touchTeam !== team || n === 0) && s * land.x > -0.4) {
+        let best = null, bd = Infinity;
+        for (const q of g.teams[team]) {
+          let dd = dist2d(q, land);
+          if (q.setter) dd += 1.5;
+          if (q.down > 0) dd += 3;
+          if (dd < bd) { bd = dd; best = q; }
+        }
+        plan.receiver = best;
+        // 明显出界的球，电脑会放掉
+        if (best !== g.active && !inCourt(land.x, land.z, 0.5)) {
+          if (rng() > (d === DIFF.easy ? 0.3 : 0.05)) plan.receiver = null;
+        }
+      }
+      if (plan.receiver) {
+        plan.miss = rng() < d.aiMiss * (incoming > 13 ? 2 : 1) * (n === 0 ? 1 : 0.4);
+        plan.spike = n === 2 && rng() < d.spike;
+      }
+    }
+    // 对方传起球准备进攻 → 安排拦网
+    const opp = 1 - team;
+    if (b.inPlay && b.touchTeam === opp && b.touches === 2) {
+      const tc = timeDownTo(b, C.CONTACT_H);
+      if (tc !== null) {
+        const cp = ballAt(b, tc);
+        if (Math.abs(cp.x) < 4.5 && side(opp) * cp.x > 0) chooseBlockers(g, team, plan, cp, tc);
+      }
+    }
+  }
+  g.plan = plans;
+  updateActive(g);
+}
+
+// 玩家现在要操控谁
+function updateActive(g) {
+  if (g.allAI) { g.active = null; return; }
+  const plan = g.plan[0], b = g.ball;
+  if (g.state === 'serve') { g.active = g.servingTeam === 0 ? g.server : null; return; }
+  let a = null;
+  if (plan.receiver && plan.n === 2) a = plan.receiver;                      // 进攻
+  else if (plan.receiver && plan.n === 0 && !g.assist) a = plan.receiver;    // 接球
+  else if (plan.n === 1 && plan.set) a = plan.set.attacker;                  // 准备进攻
+  else if (plan.blockers.length) {                                           // 拦网
+    a = plan.blockers.reduce((m, q) => (Math.abs(q.z - plan.blockZ) < Math.abs(m.z - plan.blockZ) ? q : m));
+  } else if (b.inPlay && b.touchTeam === 1 && b.touches >= 1) {               // 对方组织进攻，先站到网前
+    a = g.teams[0].filter(isFront).reduce((m, q) => (Math.abs(q.z - b.p.z) < Math.abs(m.z - b.p.z) ? q : m));
+  }
+  if (a) g.active = a;
+}
+
+// 玩家在对方传球时可以改战术
+export function setTactic(g, id) {
+  if (!TACTICS.some((t) => t.id === id)) return;
+  g.tactic = id;
+  const plan = g.plan[0];
+  if (plan.n === 1 && plan.set && !plan.setDone && plan.receiver) {
+    plan.set = chooseSet(g, 0, plan.receiver);
+    updateActive(g);
+  }
+}
+
+// ---------- 电脑操控 ----------
+function interceptPoint(g, p, plan) {
+  const b = g.ball, s = side(p.team);
+  if (plan.n === 0 && g.time - plan.t0 < D(g, p.team).react) return { x: p.x, z: p.z };
+  let h = plan.n === 1 ? 2.1 : 1.0;
+  if (plan.spike) h = C.CONTACT_H;
+  let t = timeDownTo(b, h);
+  if (t === null) { plan.spike = false; t = timeDownTo(b, 1.0) ?? 0; }
+  const q = ballAt(b, t);
+  let x = q.x + s * (plan.n === 1 ? 0.2 : 0.3);
+  if (plan.spike && !isFront(p)) x = s * Math.max(s * x, C.ATTACK_LINE + 0.1);
+  return { x, z: q.z };
+}
+
+function aiTarget(g, p) {
+  const b = g.ball, s = side(p.team), R = rightZ(p.team), plan = g.plan[p.team], base = basePos(p);
+  if (g.state !== 'rally') return { x: p.x, z: p.z };
+  if (plan.receiver === p) return interceptPoint(g, p, plan);
+  const d = D(g, p.team);
+  if (plan.blockers.includes(p)) {
+    const z = g.time - plan.t0 < d.blockReact ? p.z : plan.blockSpot[p.id];
+    return { x: s * 0.45, z };
+  }
+  const own = b.inPlay && b.touchTeam === p.team;
+  const n = plan.n;
+  if (own && (n === 1 || n === 2) && plan.set) {
+    const st = plan.set;
+    for (const t of TACTICS) {
+      if (!t.slot || st.slots[t.slot] !== p) continue;
+      const tg = slotTarget(p.team, t, t.slot === 'R' && st.slots.Rback);
+      if (n === 1) return { x: tg.x + s * 2.0, z: tg.z * 0.92 }; // 准备助跑
+      return { x: tg.x + s * 0.4, z: tg.z };                      // 跑进来（假动作）
+    }
+    if (p.setter && n === 2) return { x: s * 2.2, z: p.z };
+    const at = plan.receiver || st.attacker;
+    if (at && n === 2) return { x: at.x + s * 2.0, z: at.z + (p.pos === 5 ? -1.4 : p.pos === 1 ? 1.4 : 0) * R }; // 保护
+    return { x: s * 6.5, z: base.z };
+  }
+  const land = g.landCache;
+  if (b.inPlay && (b.touchTeam !== p.team || n === 0) && s * land.x > -0.4) {
+    if (p.setter) return { x: s * C.SET_X, z: R * C.SET_Z };
+    if (isFront(p)) return { x: s * 3.6, z: base.z * 0.9 };
+    return { x: s * 7, z: base.z };
+  }
+  if (b.inPlay && b.touchTeam === 1 - p.team) {
+    if (isFront(p)) return plan.blockers.length ? { x: s * 3.2, z: base.z } : { x: s * 0.7, z: base.z * 0.8 };
+    const az = plan.blockZ ?? 0;
+    if (p.pos === 6) return { x: s * 8, z: az * 0.4 };
+    return { x: s * 6.2, z: base.z + az * 0.25 };
+  }
+  return { x: isFront(p) ? s * 2.4 : s * 6.8, z: base.z };
 }
 
 function moveToward(p, tx, tz, speed, dt) {
   const dx = tx - p.x, dz = tz - p.z, d = Math.hypot(dx, dz);
   if (d < 0.04) { p.speed = 0; return; }
-  const step = Math.min(d, speed * dt);
+  const step = Math.min(d, speed * dt * (p.y > 0 ? 0.5 : 1));
   p.x += (dx / d) * step; p.z += (dz / d) * step;
   p.speed = step / dt;
 }
 
-function clampPlayer(g, p) {
-  const s = side(p.team);
-  if (g.state === 'serve' && p === g.server) {
-    p.x = s * clamp(s * p.x, C.HL + 0.4, C.HL + 2);
-    p.z = clamp(p.z, -C.HW + 0.3, C.HW - 0.3);
-    return;
+function jump(p, v, anim) {
+  if (p.y === 0 && p.vy === 0 && p.dive <= 0 && p.down <= 0) {
+    p.vy = v; p.takeoffX = p.x; p.anim = anim || 'jump'; p.animT = 0;
+    return true;
   }
-  p.x = s * clamp(s * p.x, 0.45, C.HL + 3);
-  p.z = clamp(p.z, -C.HW - 2.5, C.HW + 2.5);
+  return false;
 }
 
-function jump(p) {
-  if (p.y === 0 && p.vy === 0) { p.vy = C.JUMP_V; p.anim = p.anim || 'jump'; p.animT = 0; }
+function startDive(g, p, tx, tz) {
+  let dx = tx - p.x, dz = tz - p.z;
+  const d = Math.hypot(dx, dz) || 1;
+  dx /= d; dz /= d;
+  const dur = clamp((d - 0.6) / C.DIVE_V, 0.12, C.DIVE_T); // 扑到刚好够得到的距离就好
+  Object.assign(p, { ddx: dx, ddz: dz, dive: dur, anim: 'dive', animT: 0, hitBuf: 0.5 });
+  g.events.push({ type: 'dive', team: p.team, human: p === g.active, x: p.x, z: p.z });
 }
 
 function updateAI(g, p, dt) {
+  if (p.dive > 0 || p.down > 0) return;
+  const d = D(g, p.team), plan = g.plan[p.team], b = g.ball, s = side(p.team);
   const t = aiTarget(g, p);
-  moveToward(p, t.x, t.z, C.MOVE * (p.team === 1 ? g.diff.aiSpeed : 0.95), dt);
-  const plan = g.plan[p.team];
-  if (g.state !== 'rally' || !plan || plan.receiver !== p || plan.miss) return;
-  const b = g.ball;
+  moveToward(p, t.x, t.z, C.MOVE * (p.team === 1 ? d.aiSpeed : 0.95), dt);
+  if (g.state !== 'rally') return;
+
+  if (plan.blockers.includes(p) && p.y === 0 && b.touchTeam === 1 - p.team && b.touches === 2) {
+    const tc = timeDownTo(b, C.CONTACT_H);
+    if (tc !== null && tc <= BLOCK_APEX_T * 0.8 + (plan.blockJit[p.id] || 0)) jump(p, C.BLOCK_V, 'block');
+  }
+  if (plan.decoys.includes(p) && !p.decoyed && p.y === 0 && b.flightT > 0.3 && Math.abs(p.x) < 2.5) {
+    p.decoyed = true;
+    jump(p, C.JUMP_V, 'jump');
+  }
+  if (plan.receiver !== p || plan.miss) return;
+
+  if (!plan.diveTried) {
+    const tl = timeDownTo(b, 0.35);
+    if (tl !== null && tl < C.DIVE_T + 0.08) {
+      const q = ballAt(b, tl);
+      const dd = dist2d(p, q);
+      if (s * q.x > -0.2 && dd > C.REACH_R * 0.95) {
+        plan.diveTried = true;
+        if (dd < C.REACH_R * 1.35 + C.DIVE_RANGE && rng() < d.dive) { startDive(g, p, q.x, q.z); return; }
+      }
+    }
+  }
+
   if (plan.spike) {
-    const th = timeDownTo(b, C.REACH_TOP + 0.75);
-    if (th !== null && th <= APEX_T + 0.03 && Math.hypot(t.x - p.x, t.z - p.z) < 0.9) jump(p);
+    const th = timeDownTo(b, C.CONTACT_H);
+    const legal = isFront(p) || s * p.x >= C.ATTACK_LINE - 0.1;
+    if (legal && th !== null && th <= APEX_T + 0.03 && Math.hypot(t.x - p.x, t.z - p.z) < 0.9) jump(p, C.JUMP_V, 'jump');
     if (p.y > 0.3 && b.p.y > C.NET_H + 0.2 && canHit(g, p)) hitBall(g, p);
-    else if (p.y === 0 && canHit(g, p) && b.v.y < 0 && b.p.y < 1.3) hitBall(g, p); // 没跳到就垫过去
+    else if (p.y === 0 && canHit(g, p) && b.v.y < 0 && b.p.y < 1.3) hitBall(g, p);
     return;
   }
-  const h = plan.n === 1 ? 1.9 : 1.1;
-  if (canHit(g, p) && ((b.v.y < 0 && b.p.y <= h + 0.25) || b.p.y < C.REACH_LOW + 0.35)) hitBall(g, p);
+  const h = plan.n === 1 ? 2.1 : 1.0;
+  if (canHit(g, p) && ((b.v.y < 0 && b.p.y <= h + 0.25) || b.p.y < C.REACH_LOW + 0.35 || diving(p))) hitBall(g, p);
+}
+
+function tryDive(g, p, force, mx, mz) {
+  if (p.y > 0 || p.dive > 0 || p.down > 0) return false;
+  const b = g.ball, s = side(p.team);
+  const n = b.touchTeam === p.team ? b.touches : 0;
+  if (b.inPlay && g.state === 'rally' && n < 3 && s * g.landCache.x > -0.3) {
+    const tl = timeDownTo(b, 0.3);
+    if (tl !== null && tl < 0.55) {
+      const q = ballAt(b, tl);
+      const dd = dist2d(p, q);
+      if (dd > 0.7 && dd < C.REACH_R * 1.6 + C.DIVE_RANGE) { startDive(g, p, q.x, q.z); return true; }
+    }
+  }
+  if (force && g.state === 'rally') {
+    let dx = mx * -s, dz = mz;
+    if (Math.hypot(dx, dz) < 0.2) { dx = b.p.x - p.x; dz = b.p.z - p.z; }
+    startDive(g, p, p.x + dx, p.z + dz);
+    return true;
+  }
+  return false;
 }
 
 function updateHuman(g, p, input, dt) {
   let mx = input.mx || 0, mz = input.mz || 0;
   const m = Math.hypot(mx, mz);
   if (m > 1) { mx /= m; mz /= m; }
-  // 画面上方 = 往球网方向（玩家队在 x<0，所以是 +x）
-  const sp = C.MOVE * (p.y > 0 ? 0.6 : 1);
-  if (g.state === 'serve' && p === g.server) {
-    p.z += mz * sp * dt; // 发球时只能左右移动
-    p.speed = Math.abs(mz) * sp;
-  } else {
-    p.x += mx * sp * dt * -side(p.team);
-    p.z += mz * sp * dt;
-    p.speed = Math.hypot(mx, mz) * sp;
-  }
+  const s = side(p.team);
   const aim = { fwd: mx, side: mz };
-  if (input.jump && g.state === 'rally') jump(p);
+  if (p.dive <= 0 && p.down <= 0) {
+    const sp = C.MOVE * (p.y > 0 ? 0.5 : 1);
+    if (g.state === 'serve' && p === g.server) {
+      p.z += mz * sp * dt; // 发球时只能左右移动
+      p.speed = Math.abs(mz) * sp;
+    } else {
+      p.x += mx * sp * dt * -s; // 画面上方 = 往球网
+      p.z += mz * sp * dt;
+      p.speed = Math.hypot(mx, mz) * sp;
+    }
+  }
+  if (input.jump && g.state === 'rally') {
+    const nearNet = Math.abs(p.x) < 1.4;
+    const blocking = nearNet && g.ball.touchTeam !== p.team;
+    jump(p, blocking ? C.BLOCK_V : C.JUMP_V, blocking ? 'block' : 'jump');
+  }
+  if (input.dive) tryDive(g, p, true, mx, mz);
   if (input.hit) {
     if (g.state === 'serve' && p === g.server) { serve(g, aim); return; }
-    p.hitBuf = 0.22;
-    if (!canHit(g, p)) { p.anim = p.y > 0 ? 'spike' : 'bump'; p.animT = 0; }
+    if (canHit(g, p)) { hitBall(g, p, aim, quality(g, p)); return; }
+    p.hitBuf = 0.25;
+    if (!tryDive(g, p, false, mx, mz) && p.dive <= 0) { p.anim = p.y > 0 ? 'spike' : 'bump'; p.animT = 0; }
   }
   if (p.hitBuf > 0) {
     p.hitBuf -= dt;
-    if (canHit(g, p)) hitBall(g, p, aim);
+    const b = g.ball;
+    if (canHit(g, p) && (p.y > 0.25 || diving(p) || (b.v.y < 0 && b.p.y <= 1.4) || b.p.y < 0.6)) hitBall(g, p, aim, quality(g, p));
   }
 }
 
@@ -387,17 +697,21 @@ function point(g, loser, reason) {
   const winner = 1 - loser;
   g.score[winner]++;
   g.ball.inPlay = false;
-  const switched = winner !== g.servingTeam;
-  if (switched) {
+  g.ball.blockable = false;
+  if (winner !== g.servingTeam) {
     g.servingTeam = winner;
-    g.serverIdx[winner] = 1 - g.serverIdx[winner];
+    for (const q of g.teams[winner]) q.pos = q.pos === 1 ? 6 : q.pos - 1; // 换发球权就轮转
+    g.events.push({ type: 'rotate', team: winner });
   }
   const [a, c] = g.score;
   if (Math.max(a, c) >= g.win && Math.abs(a - c) >= 2) g.winner = winner;
   g.events.push({ type: 'point', winner, reason, score: [...g.score], rally: g.rallyHits });
   g.state = 'dead';
   g.timer = 0;
+  g.plan = [emptyPlan(), emptyPlan()];
 }
+
+const WIN_REASON = { serve: 'ace', spike: 'kill', tip: 'tip', 'block-kill': 'block' };
 
 function stepBall(g, dt) {
   const b = g.ball;
@@ -408,28 +722,35 @@ function stepBall(g, dt) {
 
   if (b.inPlay && Math.sign(px) !== Math.sign(b.p.x) && px !== 0) {
     if (Math.abs(b.p.z) < C.NET_HW && b.p.y - C.BALL_R < C.NET_H && b.p.y > 0) {
-      // 撞网：弹回原来那一边
       b.p.x = Math.sign(px) * (C.BALL_R + 0.02);
       b.v.x = -b.v.x * 0.25; b.v.z *= 0.6;
       if (b.v.y > 0) b.v.y *= 0.3;
       b.netTouched = true;
-      g.events.push({ type: 'net' });
+      b.blockable = false;
+      g.events.push({ type: 'net', x: b.p.x, y: b.p.y, z: b.p.z });
       replan(g);
     } else {
       b.touchTeam = null; b.touches = 0; b.lastPlayer = null;
       replan(g);
     }
   }
+  checkBlock(g);
 
   if (b.p.y <= C.BALL_R) {
     b.p.y = C.BALL_R;
     if (b.inPlay) {
       const landTeam = b.p.x < 0 ? 0 : 1;
-      if (inCourt(b.p.x, b.p.z)) point(g, landTeam, b.netTouched && b.lastTeam === landTeam ? 'net' : 'in');
-      else point(g, b.lastTeam ?? landTeam, 'out');
-      g.events.push({ type: 'bounce', x: b.p.x, z: b.p.z });
+      const speed = Math.hypot(b.v.x, b.v.y, b.v.z);
+      if (inCourt(b.p.x, b.p.z)) {
+        let reason;
+        if (b.lastTeam === landTeam) reason = b.netTouched ? 'net' : 'drop';
+        else reason = WIN_REASON[b.lastKind] || 'in';
+        point(g, landTeam, reason);
+      } else {
+        point(g, b.lastTeam ?? landTeam, b.lastKind === 'block-out' ? 'blockout' : 'out');
+      }
+      g.events.push({ type: 'bounce', x: b.p.x, z: b.p.z, hard: speed > 11 });
     }
-    // 死球后在地上弹几下
     b.v.y = Math.abs(b.v.y) * 0.45;
     b.v.x *= 0.7; b.v.z *= 0.7;
     if (b.v.y < 0.6) b.v.y = 0;
@@ -437,32 +758,64 @@ function stepBall(g, dt) {
   b.spin *= 0.995;
 }
 
-// input: { mx, mz, hit, jump }（hit/jump 是这一步刚按下）
+function clampPlayer(g, p) {
+  const s = side(p.team);
+  if (g.state === 'serve' && p === g.server) {
+    p.x = s * clamp(s * p.x, C.HL + 0.4, C.HL + 2);
+    p.z = clamp(p.z, -C.HW + 0.3, C.HW - 0.3);
+    return;
+  }
+  p.x = s * clamp(s * p.x, 0.35, C.HL + 3);
+  p.z = clamp(p.z, -C.HW - 2.5, C.HW + 2.5);
+}
+
+// input: { mx, mz, hit, jump, dive }（hit/jump/dive 是这一步刚按下）
 export function stepGame(g, input = {}) {
   const dt = C.DT;
+  if (g.hitstop > 0) { // 击球瞬间停格，按键先存起来
+    g.hitstop -= dt;
+    if (input.hit) g.pend.hit = true;
+    if (input.jump) g.pend.jump = true;
+    if (input.dive) g.pend.dive = true;
+    return;
+  }
+  if (g.pend.hit || g.pend.jump || g.pend.dive) {
+    input = { ...input, hit: input.hit || g.pend.hit, jump: input.jump || g.pend.jump, dive: input.dive || g.pend.dive };
+    g.pend = { hit: false, jump: false, dive: false };
+  }
   g.time += dt;
   if (g.state === 'gameover') return;
   g.timer += dt;
+  g.landCache = predictLand(g.ball);
 
   for (const p of g.players) {
-    if (p.human) updateHuman(g, p, input, dt);
+    if (p === g.active) updateHuman(g, p, input, dt);
     else updateAI(g, p, dt);
+    if (p.dive > 0) {
+      p.x += p.ddx * C.DIVE_V * dt; p.z += p.ddz * C.DIVE_V * dt;
+      p.speed = C.DIVE_V;
+      p.dive -= dt;
+      if (p.dive <= 0) { p.dive = 0; p.down = C.DOWN_T; }
+    } else if (p.down > 0) {
+      p.down = Math.max(0, p.down - dt);
+      p.speed = 0;
+    }
     if (p.y > 0 || p.vy > 0) {
       p.vy -= C.PG * dt;
       p.y += p.vy * dt;
       if (p.y <= 0) { p.y = 0; p.vy = 0; }
     }
     clampPlayer(g, p);
-    if (p.anim) { p.animT += dt; if (p.animT > 0.45) p.anim = null; }
+    if (p.anim && p.dive <= 0 && p.down <= 0) { p.animT += dt; if (p.animT > 0.45) p.anim = null; }
   }
 
   if (g.state === 'serve') {
     holdBall(g);
-    if (!g.server.human && g.timer > 1.2) serve(g);
+    if (g.server !== g.active && g.timer > 1.2) serve(g);
   } else if (g.state === 'rally' || g.state === 'dead') {
     stepBall(g, dt);
   }
-  if (g.state === 'dead' && g.timer > 1.8) {
+  if (g.state === 'dead' && g.timer > 1.9) {
     if (g.winner !== null) {
       g.state = 'gameover';
       g.events.push({ type: 'gameover', winner: g.winner, score: [...g.score] });

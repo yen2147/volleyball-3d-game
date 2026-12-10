@@ -1,15 +1,17 @@
 // 键盘 + 手机触控。read() 回传 { mx, mz, hit, jump }：mx = 往上（往球网）、mz = 往右。
 export function createInput(root) {
   const keys = new Set();
-  let hitPressed = false, jumpPressed = false;
+  let hitPressed = false, jumpPressed = false, divePressed = false;
   const KEY_HIT = ['KeyJ', 'Space', 'Enter'];
   const KEY_JUMP = ['KeyK', 'ShiftLeft', 'ShiftRight'];
+  const KEY_DIVE = ['KeyL'];
 
   addEventListener('keydown', (e) => {
     if (e.repeat) return;
     keys.add(e.code);
     if (KEY_HIT.includes(e.code)) { hitPressed = true; e.preventDefault(); }
     if (KEY_JUMP.includes(e.code)) { jumpPressed = true; e.preventDefault(); }
+    if (KEY_DIVE.includes(e.code)) { divePressed = true; e.preventDefault(); }
     if (e.code.startsWith('Arrow')) e.preventDefault();
   });
   addEventListener('keyup', (e) => keys.delete(e.code));
@@ -58,6 +60,7 @@ export function createInput(root) {
   };
   btn('#btnHit', () => { hitPressed = true; });
   btn('#btnJump', () => { jumpPressed = true; });
+  btn('#btnDive', () => { divePressed = true; });
 
   return {
     isTouch,
@@ -71,10 +74,10 @@ export function createInput(root) {
         const dead = 0.15;
         if (Math.hypot(stick.dx, stick.dy) > dead) { mx = -stick.dy; mz = stick.dx; }
       }
-      const out = { mx, mz, hit: hitPressed, jump: jumpPressed };
-      hitPressed = jumpPressed = false;
+      const out = { mx, mz, hit: hitPressed, jump: jumpPressed, dive: divePressed };
+      hitPressed = jumpPressed = divePressed = false;
       return out;
     },
-    clear() { hitPressed = jumpPressed = false; keys.clear(); },
+    clear() { hitPressed = jumpPressed = divePressed = false; keys.clear(); },
   };
 }

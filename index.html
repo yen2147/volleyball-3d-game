@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#1d3557">
   <title>方块排球 Cube Volley</title>
-  <meta name="claude:search" content="A 3D indoor volleyball game in the browser with blocky cartoon players. You and a computer teammate play 2v2 against computer opponents: move, bump, set, jump and spike, first to 15 points. Works with keyboard or on-screen touch joystick and buttons on phones. Sports arcade game, volleyball simulator.">
+  <meta name="claude:search" content="A 3D indoor volleyball game in the browser with blocky cartoon players, six against six. You control whoever is playing the ball: receive, dive to save, spike, block at the net and pick simple set plays like quick attack or back-row attack. Keyboard or on-screen touch joystick and buttons on phones. Sports arcade game, volleyball simulator.">
   <link rel="stylesheet" href="style.css">
   <script type="importmap">
     { "imports": { "three": "./lib/three.module.js" } }
@@ -13,6 +13,8 @@
 </head>
 <body>
   <canvas id="view"></canvas>
+  <div id="flash"></div>
+  <div id="pops"></div>
 
   <!-- 比赛中的资讯 -->
   <div id="hud">
@@ -22,16 +24,18 @@
       <div class="team b"><b id="scoreB">0</b> 电脑 <span class="dot" id="serveB"></span></div>
     </div>
     <div id="diffLabel"></div>
+    <div id="tactics" aria-label="战术"></div>
     <button id="btnPause" class="icon" aria-label="暂停">⏸</button>
     <button id="btnMute" class="icon" aria-label="静音">🔊</button>
   </div>
   <div id="toast"></div>
-  <div id="jumpHint">跳！</div>
+  <div id="jumpHint"></div>
 
   <!-- 手机触控 -->
   <div id="touch">
     <div id="stickZone"></div>
     <div id="stickBase"><div id="stickKnob"></div></div>
+    <button id="btnDive" class="tbtn small">扑</button>
     <button id="btnJump" class="tbtn">跳</button>
     <button id="btnHit" class="tbtn big">击球</button>
   </div>
@@ -40,11 +44,16 @@
   <div id="menu" class="screen">
     <div class="panel">
       <h1>方块排球<small>CUBE VOLLEY</small></h1>
-      <p class="sub">2 对 2 室内排球 · 你和电脑队友一起对抗电脑</p>
+      <p class="sub">6 对 6 室内排球 · 接球、扑救、扣球、拦网、战术</p>
       <div class="row">
         <button data-diff="easy">简单</button>
         <button data-diff="normal">普通</button>
         <button data-diff="hard">困难</button>
+      </div>
+      <div class="row">
+        <button data-win="15">15 分</button>
+        <button data-win="25">25 分</button>
+        <button id="btnAssist"></button>
       </div>
       <button id="btnStart" class="primary">开始比赛</button>
       <button id="btnHelp">操作说明</button>
@@ -56,20 +65,31 @@
       <h2>操作说明</h2>
       <div id="helpKeys">
         <p><kbd>W A S D</kbd> 或方向键：移动</p>
-        <p><kbd>J</kbd> / <kbd>空格</kbd>：击球、发球</p>
-        <p><kbd>K</kbd> / <kbd>Shift</kbd>：跳（在网前跳起来击球＝扣球）</p>
-        <p><kbd>Esc</kbd> / <kbd>P</kbd>：暂停</p>
+        <p><kbd>J</kbd> / <kbd>空格</kbd>：击球、发球（够不到时会自动扑过去）</p>
+        <p><kbd>K</kbd> / <kbd>Shift</kbd>：跳（网前跳起来击球＝扣球；对方进攻时在网前跳＝拦网）</p>
+        <p><kbd>L</kbd>：往方向键的方向扑救</p>
+        <p><kbd>1</kbd>～<kbd>5</kbd>：选战术　<kbd>Esc</kbd> / <kbd>P</kbd>：暂停</p>
       </div>
       <div id="helpTouch">
         <p>左半边画面：拖动摇杆移动</p>
-        <p>「击球」：击球、发球　「跳」：跳起来（网前跳起来击球＝扣球）</p>
+        <p>「击球」：击球、发球（够不到时会自动扑过去）</p>
+        <p>「跳」：扣球或拦网　「扑」：往摇杆方向扑救</p>
+        <p>左上角按钮：选战术</p>
       </div>
       <h3>怎么玩</h3>
-      <p>白色圆圈是球的落点；轮到你接球时，黄色圆圈是该站的位置，球靠近时按击球。</p>
-      <p>每队最多碰 3 次：第 1 下自动垫给二传，第 2 下自动传到攻击点，第 3 下要打过网。</p>
-      <p>圆圈变橘色代表这球可以扣；变红、出现「跳！」时起跳，在空中按击球。</p>
-      <p>扣球或回球时按住方向可以瞄准：上＝打深、下＝打短、左右＝方向。</p>
-      <p>先拿 15 分且领先 2 分获胜。</p>
+      <p>你操控的是头上有黄色箭头的人，会自动切换成轮到的那位：发球员、接球的人、进攻手、拦网手。</p>
+      <p>白圈是落点；黄圈是该站的位置。球靠近时按击球，时机越准越好（会出现「完美！」）。</p>
+      <p>每队最多碰 3 次：第 1 下自动垫给二传，二传依照你选的战术传球，第 3 下由你扣过网。</p>
+      <p>橘圈＝去这里准备进攻；圈变红、出现「跳！」时起跳，在空中按击球。按住下＋击球是吊球。</p>
+      <p>对方进攻时，蓝圈＝拦网的位置；出现「拦！」时按跳。</p>
+      <p>扣球、回球、发球时按住方向可以瞄准：上＝打深、下＝打短、左右＝方向。</p>
+      <h3>战术</h3>
+      <p><b>4号高球</b>：传到左边的高球，稳定但对方容易组成三人拦网。<br>
+        <b>快攻</b>：又低又快的传球给中间，对方来不及拦，但时机难抓。<br>
+        <b>2号位</b>：传到右边的平拉开。<br>
+        <b>后排</b>：后排球员在进攻线后起跳扣球。<br>
+        <b>自动</b>：由二传看对方拦网站位决定。</p>
+      <p>接球辅助：开启时，接发球、防守由电脑帮你接，你只负责发球、进攻和拦网。</p>
       <button id="btnHelpBack" class="primary">返回</button>
     </div>
   </div>
