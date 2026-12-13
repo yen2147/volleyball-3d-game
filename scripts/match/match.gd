@@ -55,6 +55,7 @@ var _touch_seq: Array = []
 
 # human
 var human_idx := -1
+var human_player: Athlete = null    # set: the player controls only this athlete all match
 var assist := 1
 var auto_move := true
 var inp := {"move": Vector2.ZERO, "a": false, "b": false, "tip": false}
@@ -97,6 +98,9 @@ func setup(c: Dictionary) -> void:
 			# the human's own teammates play at a solid, fair level
 			d = {"name": "隊友", "react": 0.16, "err": 1.0, "skill": 1.0, "read": 0.78, "aggr": 0.7}
 		teams[i].ai = TeamAI.new(self, teams[i], d, rng)
+	var slot := int(c.get("control_slot", -1))
+	if human_idx >= 0 and slot >= 0 and slot < teams[human_idx].players.size():
+		human_player = teams[human_idx].players[slot]
 	serving = int(c.get("first_serve", rng.randi() % 2))
 	first_server = serving
 
@@ -304,7 +308,7 @@ func _step_pre_serve(_dt: float) -> void:
 			for a in t.players:
 				if a != srv and (a.pos - a.target).length() > 0.3 and phase_t > 3.2:
 					a.teleport(a.target)
-	if teams[serving].human and human_does("serve"):
+	if teams[serving].human and human_does("serve") and controls(srv):
 		return   # waits for human input (_human_step)
 	if phase_t >= serve_wait and (srv.pos - srv.target).length() < 0.35:
 		var ch := teams[serving].ai.choose_serve(srv)
@@ -511,7 +515,7 @@ func _plan_touch(r: MatchTeam, k: int, after_t: float) -> void:
 		return
 	best["type"] = kind
 	best["k"] = k
-	best["human"] = r.human and human_does(kind)
+	best["human"] = r.human and human_does(kind) and controls(best_a)
 	_assign_plan(r, best_a, best)
 	# supporting movement
 	if kind == "pass" or kind == "dig":
@@ -538,7 +542,7 @@ func _plan_touch_free(r: MatchTeam, after_t: float, rt: float) -> void:
 	if best_a:
 		best["type"] = "free"
 		best["k"] = 2
-		best["human"] = r.human and human_does("free")
+		best["human"] = r.human and human_does("free") and controls(best_a)
 		_assign_plan(r, best_a, best)
 
 func _assign_plan(r: MatchTeam, a: Athlete, plan: Dictionary) -> void:
@@ -812,7 +816,7 @@ func _do_pass(t: MatchTeam, a: Athlete, typ: String, hd: float, tmod: float, div
 		receive_good = q > 0.3
 	game_event.emit(typ, {"player": a, "q": q, "team": t.idx})
 	set_plan[t.idx] = {}
-	if t.human and human_does("set"):
+	if t.human and human_does("set") and controls(t.setter()):
 		var hp: String = hum.get("set_pick", "")
 		t.ai.pre_pick(hp if hp.begins_with("quick") else "quick_a")
 	else:
@@ -823,7 +827,7 @@ func _set_choice(t: MatchTeam, a: Athlete, q_pass: float) -> Dictionary:
 	var opts := t.ai.set_options(q_pass, ball.pos)
 	if opts.is_empty():
 		return {}
-	if t.human:
+	if t.human and controls(a):
 		var want: String = hum.get("set_pick", "")
 		if want == "":
 			var dir: Vector2 = hum.get("set_dir", hum["dir"])
@@ -856,7 +860,7 @@ func set_window() -> bool:
 	if touch_team != human_idx or touch_count != 1 or not last_touch_type in ["pass", "dig"]:
 		return false
 	var st := teams[human_idx].setter()
-	return st.plan.get("type", "") == "set"
+	return st.plan.get("type", "") == "set" and controls(st)
 
 func human_set_pick(c: String) -> void:
 	if c == "" or c == hum["set_pick"]:
@@ -872,7 +876,7 @@ func _do_set(t: MatchTeam, a: Athlete, hd: float, tmod: float) -> void:
 	var off := Vector2(contact.x - spot_w.x, contact.z - spot_w.z).length()
 	var q_pass := clampf(1.0 - off / 3.0, 0.0, 1.0)
 	# setter dump: second-touch attack over the net
-	var human_ctl := t.human
+	var human_ctl := t.human and controls(a)
 	var want_dump := false
 	if t.is_front(a) and a.role == "S" and contact.y > VB.NET_H - 0.2 and t.s * contact.z < 1.4:
 		if human_ctl:
@@ -1025,7 +1029,7 @@ func _do_attack(t: MatchTeam, a: Athlete, tmod: float) -> void:
 	var top := a.reach_stand() + a.data.jump_height()
 	var hf := clampf((contact.y - VB.NET_H) / maxf(top - VB.NET_H, 0.3), 0.0, 1.2)
 	var depth := t.s * contact.z
-	var human_ctl := t.human
+	var human_ctl := t.human and controls(a)
 	# back-row attack rule
 	if not t.is_front(a) and depth < VB.ATTACK_LINE - 0.1 and contact.y > VB.NET_H:
 		# a back-row player in the front zone may not attack above the net: push it over instead
@@ -1490,7 +1494,7 @@ func _human_step(dt: float) -> void:
 	if tip_now:
 		hum["tip"] = true
 	# serve
-	if (phase == "pre_serve" or phase == "toss") and serving == human_idx and human_does("serve"):
+	if (phase == "pre_serve" or phase == "toss") and serving == human_idx and human_does("serve") and controls(t.server()):
 		_human_serve(t, mv, a_now, b_now, dt)
 		return
 	if phase != "rally" or act == null:
@@ -1539,7 +1543,22 @@ func _human_step(dt: float) -> void:
 			act.jump(0.5 + act.data.n("jmp") * 0.35)
 			act.start_action("block", 1.2)
 
+## Choose the single athlete the player steers (slot in the line-up, -1 = whole team).
+func set_control(slot: int) -> void:
+	human_player = null
+	if human_idx >= 0 and slot >= 0 and slot < teams[human_idx].players.size():
+		human_player = teams[human_idx].players[slot]
+	if hum["active"] != null:
+		(hum["active"] as Athlete).active = false
+	hum["active"] = null
+
+## Does the player steer this athlete? (Everyone on the human team unless a single player was chosen.)
+func controls(a: Athlete) -> bool:
+	return human_player == null or a == human_player
+
 func _pick_active(t: MatchTeam) -> Athlete:
+	if human_player != null:
+		return human_player
 	if phase == "pre_serve" or phase == "toss":
 		if serving == t.idx:
 			return t.server()

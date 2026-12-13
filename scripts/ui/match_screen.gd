@@ -76,11 +76,69 @@ func _ready() -> void:
 		drill_ctl.name = "Drill"
 		add_child(drill_ctl)
 		drill_ctl.call("begin", self)
+	elif match_node.human_idx >= 0 and not cfg.has("control_slot"):
+		_show_control_picker()
 	else:
-		match_node.start()
-		_show_banner("比賽開始", "%s  VS  %s" % [match_node.teams[0].data.name, match_node.teams[1].data.name], 2.2)
+		_begin_match()
 	Sfx.music("match")
 	Sfx.crowd(true, DB.ARENAS[int(cfg.get("arena", 0))]["crowd"])
+
+func _begin_match() -> void:
+	match_node.start()
+	_show_banner("比賽開始", "%s  VS  %s" % [match_node.teams[0].data.name, match_node.teams[1].data.name], 2.2)
+
+const ROLE_DUTY := {
+	"S": "每回合第二球舉球，選擇大砲、快攻、背舉或後排",
+	"OH": "接發球、左側大砲攻擊，後排時可打後排攻擊",
+	"MB": "攔網主力，前排時打 A／B／C／D 快攻",
+	"OPP": "右側背舉攻擊與攔網，後排時可打後排攻擊",
+}
+
+## Before the first serve: pick the one player you steer for the whole match.
+func _show_control_picker() -> void:
+	var t := match_node.teams[match_node.human_idx]
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.55)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.theme = UIKit.init_theme()
+	var c := CenterContainer.new()
+	c.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.add_child(c)
+	var p := UIKit.panel(26)
+	c.add_child(p)
+	var v := UIKit.vbox(12)
+	p.add_child(v)
+	v.add_child(UIKit.title("選擇你要操控的球員", 38))
+	v.add_child(UIKit.label("整場比賽都只操控這一位，其他隊友由電腦負責。", 22, UIKit.MUTED))
+	var g := GridContainer.new()
+	g.columns = 2
+	g.add_theme_constant_override("h_separation", 12)
+	g.add_theme_constant_override("v_separation", 10)
+	v.add_child(g)
+	var last := int(Save.setting("control_slot")) if Save.data["settings"].has("control_slot") else -1
+	var counts := {}
+	var seen := {}
+	for a in t.players:
+		counts[a.role] = int(counts.get(a.role, 0)) + 1
+	for i in t.players.size():
+		var a: Athlete = t.players[i]
+		seen[a.role] = int(seen.get(a.role, 0)) + 1
+		var role_name: String = {"S": "舉球員", "OH": "主攻（大砲）", "MB": "攔中（快攻）", "OPP": "副攻手（接應）"}.get(a.role, a.role)
+		if int(counts[a.role]) > 1:
+			role_name += " %d" % int(seen[a.role])
+		var slot := i
+		var b := UIKit.button("%s　#%d %s　總評 %d\n%s" % [role_name, a.data.number, a.data.name, a.data.overall(), ROLE_DUTY.get(a.role, "")], func(): _pick_control(dim, slot), 20, 560, slot == last)
+		b.custom_minimum_size.y = 74
+		g.add_child(b)
+	var all_b := UIKit.button("全隊（自動切換到碰球的人）", func(): _pick_control(dim, -1), 22, 560, last == -1 and Save.data["settings"].has("control_slot"))
+	v.add_child(all_b)
+	hud.add_child(dim)
+
+func _pick_control(dim: Control, slot: int) -> void:
+	Save.set_setting("control_slot", slot)
+	match_node.set_control(slot)
+	dim.queue_free()
+	_begin_match()
 
 func _exit_tree() -> void:
 	Sfx.crowd(false)

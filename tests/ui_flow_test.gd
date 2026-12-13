@@ -21,6 +21,16 @@ func _ready() -> void:
 	Game.current.call("_start")
 	await _wait(0.8)
 	check(Game.current is MatchScreen, "quick match starts")
+	check(_find(Game.current.hud, "全隊（自動切換到碰球的人）") != null, "control picker shown before the match")
+	check(Game.current.match_node.phase == "init", "match waits for the pick")
+	var pick_btn := _find_prefix(Game.current.hud, "攔中（快攻） 1")
+	check(pick_btn != null, "middle blocker option listed")
+	if pick_btn:
+		pick_btn.emit_signal("pressed")
+	await _wait(0.2)
+	var mm: Match = Game.current.match_node
+	check(mm.human_player != null and mm.human_player.role == "MB", "controlling the chosen middle blocker")
+	check(mm.phase != "init", "match starts after the pick")
 	check(_count(get_tree().root, "MenuBackdrop") == 0, "menu backdrop is not rendered during the match")
 	check(_count(get_tree().root, "Athlete") == 12, "exactly 12 players in the scene (%d)" % _count(get_tree().root, "Athlete"))
 	Game.current.toggle_pause()
@@ -113,6 +123,15 @@ func _count(n: Node, cls: String) -> int:
 	for c in n.get_children():
 		k += _count(c, cls)
 	return k
+
+func _find_prefix(n: Node, t: String) -> Button:
+	if n is Button and (n as Button).text.begins_with(t):
+		return n
+	for c in n.get_children():
+		var r := _find_prefix(c, t)
+		if r:
+			return r
+	return null
 
 func _find(n: Node, t: String) -> Button:
 	if n is Button and n.text == t:

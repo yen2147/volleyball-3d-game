@@ -35,7 +35,8 @@ func run() -> void:
 		var m := Match.new()
 		add_child(m)
 		m.setup({"home": db.team(home_id), "away": db.team(away_id), "human": 0 if bot >= 0.0 else -1, "bot_human": bot >= 0.0, "visual": false, "seed": 1000 + i,
-			"points": pts, "sets_to_win": 2, "diffs": [db.difficulty(da), db.difficulty(db_)]})
+			"points": pts, "sets_to_win": 2, "diffs": [db.difficulty(da), db.difficulty(db_)],
+			"control_slot": int(OS.get_environment("SIM_CONTROL")) if OS.get_environment("SIM_CONTROL") != "" else -1})
 		if bot >= 0.0:
 			m.bot_sigma = bot
 		var cur_lane := [""]
