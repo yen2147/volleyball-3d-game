@@ -431,13 +431,14 @@ func _update_hints() -> void:
 	elif a and not a.plan.is_empty():
 		match a.plan.get("type", ""):
 			"pass", "dig":
-				txt = "光圈縮到最小時按「擊球」"
+				txt = "光圈縮到最小時按「擊球」　「跳躍」＝魚躍救球"
 				touch.hint_a = "接球"
+				touch.hint_b = "魚躍"
 			"set":
 				if is_touch:
-					txt = "左半邊滑動選舉球位置，光圈縮小時按舉球　吊球鍵＝二次球"
+					txt = "左半邊滑動選舉球位置，光圈縮小時按舉球　吊球鍵＝二次球吊過網"
 				else:
-					txt = "方向鍵選舉球：←大砲 ↖B快 ↑A快 ↗C快 →背舉 ↘D快 ↓後排　L＝二次球"
+					txt = "方向鍵選舉球：←大砲 ↖B快 ↑A快 ↗C快 →背舉 ↘D快 ↓後排　L＝二次球吊過網"
 				touch.hint_a = "舉球"
 			"attack":
 				if not a.airborne:
@@ -448,10 +449,15 @@ func _update_hints() -> void:
 					txt = "空中按「擊球」扣殺　方向控制落點　吊球＝輕吊"
 					touch.hint_a = "扣球"
 			"free":
-				txt = "按「擊球」把球推過網"
+				txt = "按「擊球」把球推過網　吊球＝吊到空檔"
 	elif a and not a.block_info.is_empty() and not a.airborne:
 		txt = "對手要進攻！按「跳躍」攔網　左右移動調整位置"
 		touch.hint_b = "攔網"
+	elif a and m.phase == "rally" and m.human_player != null and not a.airborne and a.action != "dive" and m.ball.flying \
+			and (m.ball.pos.z * m.teams[m.human_idx].s > 0.0 or m.ball.vel.z * m.teams[m.human_idx].s > 0.0):
+		txt = "隊友接球時按「擊球」＝我來接　「跳躍」＝魚躍救球"
+		touch.hint_a = "搶接"
+		touch.hint_b = "魚躍"
 	if is_touch:
 		txt = txt.replace("「擊球」", "橘色鍵").replace("「跳躍」", "藍色鍵").replace("擊球＝", "橘色鍵＝").replace("跳躍＝", "藍色鍵＝").replace("吊球＝", "吊球鍵＝").replace("方向控制落點", "搖桿控制落點")
 	else:
@@ -671,6 +677,8 @@ func _on_event(kind: String, info: Dictionary) -> void:
 			Sfx.play("bump", 0.7)
 		"jump":
 			Sfx.play("jump", 0.5)
+		"dive":
+			Sfx.play("jump", 0.4)
 		"timing":
 			if (info["player"] as Athlete).human:
 				_show_timing(info["label"])

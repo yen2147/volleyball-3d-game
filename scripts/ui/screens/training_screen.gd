@@ -25,9 +25,9 @@ func _ready() -> void:
 	lv.add_child(UIKit.button("開始教學" + ("（已完成）" if Save.data.get("tutorial_done", false) else ""), func(): _launch("tutorial"), 28, 380, true))
 	lv.add_child(UIKit.spacer(0, 10))
 	lv.add_child(UIKit.label("操作方式", 24, UIKit.GOLD, true))
-	var ctl_text := "WASD／方向鍵＝方向與瞄準\nJ／空白鍵／滑鼠左鍵＝擊球（接、舉、扣、發）\nK／Shift／滑鼠右鍵＝跳躍（扣球起跳、攔網、跳發）\nL／滑鼠中鍵＝吊球、二次球　Esc＝暫停\n舉球：方向鍵 8 方向選位置"
+	var ctl_text := "WASD／方向鍵＝方向與瞄準\nJ／空白鍵／滑鼠左鍵＝擊球（接、舉、扣、發）\nK／Shift／滑鼠右鍵＝跳躍（扣球起跳、攔網、跳發；沒事時＝魚躍救球）\nL／滑鼠中鍵＝吊球、二次球　Esc＝暫停\n舉球：方向鍵 8 方向選位置"
 	if Game.is_touch:
-		ctl_text = "左半邊拖曳＝方向與瞄準\n舉球時在左半邊往方向滑動，選擇舉球位置\n右側橘色鍵＝擊球（接、舉、扣、發）\n藍色鍵＝跳躍（扣球起跳、攔網、跳發）\n小按鈕＝吊球、二次球"
+		ctl_text = "左半邊拖曳＝方向與瞄準\n舉球時在左半邊往方向滑動，選擇舉球位置\n右側橘色鍵＝擊球（接、舉、扣、發）\n藍色鍵＝跳躍（扣球起跳、攔網、跳發；沒事時＝魚躍救球）\n小按鈕＝吊球、二次球"
 	var ctl := UIKit.label(ctl_text, 20)
 	ctl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	ctl.custom_minimum_size.x = 380

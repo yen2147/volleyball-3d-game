@@ -21,6 +21,7 @@ func _ready() -> void:
 	_test_career_season()
 	_test_ball_physics()
 	await _test_set_calls()
+	await _test_free_play()
 	print("LOGIC TESTS: %d passed, %d failed" % [passed, failed])
 	get_tree().quit(1 if failed > 0 else 0)
 
@@ -198,3 +199,68 @@ func _test_set_calls() -> void:
 	check(Match.set_call_from_dir(Vector2(-1, 0)) == "left" and Match.set_call_from_dir(Vector2(1, 0)) == "right", "left/right map")
 	check(Match.set_call_from_dir(Vector2(-0.7, 0.7)) == "quick_b" and Match.set_call_from_dir(Vector2(0.7, 0.7)) == "quick_c", "diagonals map to B/C")
 	check(Match.set_call_from_dir(Vector2(0.7, -0.7)) == "quick_d" and Match.set_call_from_dir(Vector2(0, -1)) == "pipe", "down = pipe, down-right = D")
+
+func _toss_match(slot: int) -> Match:
+	var m := Match.new()
+	add_child(m)
+	m.setup({"home": DB.team("academy"), "away": DB.team("steel"), "human": 0, "visual": false, "seed": 11,
+		"points": 25, "sets_to_win": 1, "first_serve": 0, "assist": 1})
+	m.drill_mode = true
+	m.start()
+	m.set_control(slot)
+	m.drill_toss(0)
+	return m
+
+## Runs the toss; `press` is called every step and returns the input key to press ("" = none).
+func _run_toss(m: Match, press: Callable) -> Dictionary:
+	var got := {"events": [], "touch_by": null, "over": false}
+	m.game_event.connect(func(k, info):
+		got["events"].append(k)
+		if k in ["set", "free", "tip", "pass", "dig"] and info.get("team", -1) == 0 and got["touch_by"] == null:
+			got["touch_by"] = info["player"])
+	for i in 600:
+		var key: String = press.call(m)
+		if key != "":
+			m.inp[key] = true
+		m.step(VB.SIM_DT)
+		if got["touch_by"] != null and m.ball.pos.z < -0.5:
+			got["over"] = true
+			break
+		if m.phase != "rally":
+			break
+	return got
+
+func _test_free_play() -> void:
+	# setter in single-player mode: the second ball can be tipped / lobbed over instead of set
+	var m := _toss_match(0)
+	var st: Athlete = m.teams[0].players[0]
+	var g := _run_toss(m, func(mm: Match) -> String:
+		var pl: Dictionary = st.plan
+		return "tip" if pl.get("type", "") == "set" and mm.time > float(pl["t"]) - 0.05 and not pl.has("press") else "")
+	check(g["events"].has("tip") and g["over"], "setter second-ball tip goes over the net")
+	m.queue_free()
+	await get_tree().process_frame
+	# outside hitter calls for the setter's ball ("我來！") and plays it
+	m = _toss_match(1)
+	var oh: Athlete = m.teams[0].players[1]
+	var asked := [false]
+	g = _run_toss(m, func(mm: Match) -> String:
+		if not asked[0] and mm.time > 0.3:
+			asked[0] = true
+			return "a"
+		var pl: Dictionary = oh.plan
+		return "a" if not pl.is_empty() and pl.has("t") and mm.time > float(pl["t"]) - 0.03 and not pl.has("press") else "")
+	check(g["events"].has("msg") and g["touch_by"] == oh, "controlled player can take a teammate's ball")
+	m.queue_free()
+	await get_tree().process_frame
+	# dive: B lunges for the ball and plays it automatically
+	m = _toss_match(1)
+	oh = m.teams[0].players[1]
+	var dived := [false]
+	g = _run_toss(m, func(mm: Match) -> String:
+		if oh.action == "dive":
+			dived[0] = true
+		return "b" if mm.time > 0.4 and not dived[0] and oh.action != "dive" else "")
+	check(dived[0] and g["touch_by"] == oh, "dive reaches the ball and plays it")
+	m.queue_free()
+	await get_tree().process_frame

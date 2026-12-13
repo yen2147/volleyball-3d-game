@@ -278,6 +278,7 @@ func _new_rally(first_of_set := false) -> void:
 	hum["serve_stage"] = 0
 	hum["set_pick"] = ""
 	hum.erase("set_dir")
+	hum["claim"] = -1
 	hum["gauge"] = 0.0
 	hum["press_a"] = -100.0
 	hum["press_b"] = -100.0
@@ -503,6 +504,16 @@ func _plan_touch(r: MatchTeam, k: int, after_t: float) -> void:
 				best_sc = c2["score"]
 				best = c2
 				best_a = a
+	# the player called for this ball ("我來！"): their athlete takes it if they can reach it
+	if r.human and _claimed() and best_a != human_player and human_player != last_toucher:
+		var hk := "free" if kind == "attack" else kind
+		var hc := _find_contact(r, human_player, hk, after_t, 0.05)
+		if hc.is_empty() and hk == "set":
+			hc = _find_contact(r, human_player, "dig", after_t, 0.05)
+		if not hc.is_empty():
+			best = hc
+			best_a = human_player
+			kind = hk
 	if best_a == null:
 		if not visual:
 			var l := ball.landing()
@@ -704,7 +715,11 @@ func _check_ground(t: MatchTeam, a: Athlete, pl: Dictionary) -> void:
 			var pa: float = pl["press"]
 			if pa > time + 0.001:
 				return
-			tmod = _timing_mod(pa - tc, a, pl.get("early", false))
+			if pl.get("auto_hit", false):
+				tmod = 0.0
+				game_event.emit("timing", {"label": "魚躍", "player": a})
+			else:
+				tmod = _timing_mod(pa - tc, a, pl.get("early", false))
 	if ok:
 		_resolve_ground(t, a, pl, hd, tmod)
 	elif ball.flying and ball.pos.y > a.hand_height() + 0.45 and ball.vel.y > -12.0 and not pl.get("human", false) and int(pl.get("late_replans", 0)) < 2:
@@ -753,6 +768,7 @@ func _resolve_ground(t: MatchTeam, a: Athlete, pl: Dictionary, hd: float, tmod: 
 	var typ: String = pl["type"]
 	if pl.has("dir"):
 		hum["set_dir"] = pl["dir"]
+	if t.human:
 		hum["tip"] = pl.get("tip", false)
 	a.plan = {}
 	match typ:
@@ -761,7 +777,10 @@ func _resolve_ground(t: MatchTeam, a: Athlete, pl: Dictionary, hd: float, tmod: 
 		"set":
 			_do_set(t, a, hd, tmod)
 		"free":
-			_do_free(t, a, tmod)
+			if t.human and controls(a) and bool(hum["tip"]):
+				_do_human_over(t, a, ball.pos)
+			else:
+				_do_free(t, a, tmod)
 
 func _q_noise(t: MatchTeam) -> float:
 	return rng.randfn(0.0, 0.13 * float(diff_of(t)["err"]))
@@ -886,6 +905,10 @@ func _do_set(t: MatchTeam, a: Athlete, hd: float, tmod: float) -> void:
 	if want_dump:
 		_do_tip_over(t, a, contact, "dump")
 		return
+	if human_ctl and bool(hum["tip"]):
+		# second-ball attack from wherever the setter is: tip it over near the net or lob it deep
+		_do_human_over(t, a, contact)
+		return
 	var choice := _set_choice(t, a, q_pass)
 	if choice.is_empty():
 		_do_free(t, a, tmod)
@@ -975,6 +998,35 @@ func _do_tip_over(t: MatchTeam, a: Athlete, contact: Vector3, kind: String) -> v
 	last_attack = {"player": a, "team": t.idx, "crosses": crosses, "kind": kind}
 	t.stat_add(a, "attacks")
 	game_event.emit("tip", {"player": a, "team": t.idx, "kind": kind})
+	set_plan[t.idx] = {}
+	block_armed_until = time + 1.2
+	block_done = false
+	replan()
+
+## Player-chosen second / third ball over the net: a tip near the net, otherwise a lob into open court.
+func _do_human_over(t: MatchTeam, a: Athlete, contact: Vector3) -> void:
+	if contact.y > VB.NET_H - 0.2 and absf(contact.z) < 2.2:
+		_do_tip_over(t, a, contact, "dump")
+		return
+	var o := opp(t.idx)
+	var best := Vector3.ZERO
+	var best_sc := -INF
+	for i in 8:
+		var w := VB.court_to_world(t.s, rng.randf_range(-3.6, 3.6), -rng.randf_range(1.5, 7.5))
+		var near := INF
+		for b in o.players:
+			near = minf(near, Vector2(b.pos.x - w.x, b.pos.z - w.z).length())
+		if near > best_sc:
+			best_sc = near
+			best = w
+	best.y = VB.BALL_R
+	var v := VB.solve_apex(contact, best, maxf(contact.y + 1.0, VB.NET_H + 1.8))
+	ball.launch(contact, v)
+	a.start_action("set" if contact.y > 1.5 else "pass", 0.5)
+	_register_touch(a, "dump")
+	last_attack = {"player": a, "team": t.idx, "crosses": crosses, "kind": "dump"}
+	t.stat_add(a, "attacks")
+	game_event.emit("tip", {"player": a, "team": t.idx, "kind": "lob"})
 	set_plan[t.idx] = {}
 	block_armed_until = time + 1.2
 	block_done = false
@@ -1510,7 +1562,17 @@ func _human_step(dt: float) -> void:
 			act.set_target(act.ground_pos() + dirw * 1.2, clampf(mv.length(), 0.3, 1.0))
 		elif pl.is_empty() and act.block_info.is_empty():
 			act.set_target(act.ground_pos(), 1.0)
-	if a_now:
+	var ground_tip: bool = tip_now and not pl.is_empty() and pl.get("type", "") in ["set", "free"]
+	# single-player mode: call for a ball a teammate was going to play ("我來！")
+	if (a_now or tip_now) and pl.is_empty() and human_player != null and act.block_info.is_empty() and not act.airborne:
+		if _claim_ball(act):
+			pl = act.plan
+			ground_tip = tip_now and pl.get("type", "") in ["set", "free"]
+			var tc0: float = pl.get("t", 1e9)
+			if tc0 - time > 0.45:
+				a_now = false
+				ground_tip = false
+	if a_now or ground_tip:
 		hum["press_a"] = time
 		hum["dir"] = mv
 		if not pl.is_empty() and pl.has("t") and pl["type"] != "attack" and not pl.has("press"):
@@ -1519,7 +1581,7 @@ func _human_step(dt: float) -> void:
 				pl["press"] = time
 				pl["early"] = time < tc - 0.45
 				pl["dir"] = mv
-				pl["tip"] = tip_now or bool(hum["tip"])
+				pl["tip"] = tip_now
 	if not pl.is_empty() and pl["type"] == "attack":
 		if (b_now or (a_now and not act.airborne)) and not act.airborne and not pl.get("jumped", false):
 			pl["jump_time"] = time
@@ -1530,6 +1592,10 @@ func _human_step(dt: float) -> void:
 			hum["press_a"] = time
 			pl["jump_time"] = pl.get("jump_time", time)
 			hum["dir"] = mv
+	# dive (B with no attack / block to make)
+	if b_now and not act.airborne and act.action != "dive" and act.block_info.is_empty() and pl.get("type", "") != "attack":
+		_human_dive(t, act, mv)
+		return
 	# blocking
 	if not human_does("block"):
 		return
@@ -1542,6 +1608,50 @@ func _human_step(dt: float) -> void:
 			bi["jumped"] = true
 			act.jump(0.5 + act.data.n("jmp") * 0.35)
 			act.start_action("block", 1.2)
+
+func _claimed() -> bool:
+	return human_player != null and int(hum.get("claim", -1)) == rally_touches
+
+## The player wants this ball: re-plan the touch with their athlete. True if they can reach it.
+func _claim_ball(act: Athlete) -> bool:
+	if phase != "rally" or rally_over or act == last_toucher and touch_team == human_idx:
+		return false
+	if touch_team == human_idx and touch_count >= 3:
+		return false
+	hum["claim"] = rally_touches
+	replan()
+	if act.plan.is_empty():
+		hum["claim"] = -1
+		replan()
+		return false
+	game_event.emit("msg", {"text": "我來！"})
+	return true
+
+## Manual dive: lunge for the ball (auto-contact if it is reachable) or just in the stick direction.
+func _human_dive(t: MatchTeam, act: Athlete, mv: Vector2) -> void:
+	var pl := act.plan
+	if pl.is_empty() and human_player != null:
+		_claim_ball(act)
+		pl = act.plan
+	var to := Vector3.ZERO
+	if not pl.is_empty() and pl.has("stand") and pl.has("t"):
+		to = (pl["stand"] as Vector3) - act.ground_pos()
+		pl["dive"] = true
+		pl["dived"] = true
+		if not pl.has("press"):
+			pl["press"] = float(pl["t"])
+			pl["auto_hit"] = true
+	else:
+		var d := Vector3(mv.x, 0, -mv.y) * t.s
+		if d.length() < 0.2:
+			d = act.forward()
+		to = d.normalized() * 2.2
+	if to.length() < 0.3:
+		to = act.forward() * 0.3
+	act.start_action("dive", 1.6)
+	act.jump(0.18, to.normalized() * clampf(to.length() / 0.32, 3.0, 7.5))
+	act.stun = 1.3
+	game_event.emit("dive", {"player": act})
 
 ## Choose the single athlete the player steers (slot in the line-up, -1 = whole team).
 func set_control(slot: int) -> void:
