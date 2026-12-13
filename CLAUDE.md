@@ -17,4 +17,7 @@ Spike Rise 衝天排球：Godot 4.7.2 / GDScript 的 3D 六人制排球網頁遊
 - Autoload（DB、Save、Sfx、Game）在 `-s` 腳本中不可用，測試請寫成場景。
 - 新建 Control 用 `set_anchors_and_offsets_preset`，只設 anchors 會得到 0 大小（觸控介面曾因此不顯示）。
 - `Match.step()` 在無畫面模式可直接呼叫；`visual=false` 時會發出 `noplan` / `missinfo` 除錯事件給 sim_runner。
+- `Game.start_match` 會把原畫面移出場景樹直到回呼結束；不要只隱藏（3D 背景仍會渲染）。
+- 介面流程測試：`godot --headless --path . -- uitest ui_flow_test`。
+- 匯出的 pck 檔名含雜湊（build_web.sh 處理），部署時要先清空 gh-pages 舊檔。
 - 不要把任何密碼或 Token 寫進 repo。

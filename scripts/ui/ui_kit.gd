@@ -144,8 +144,8 @@ static func color_chip(c: Color, size := Vector2(26, 26)) -> Panel:
 	p.add_theme_stylebox_override("panel", _sb(c, 8, Color(1, 1, 1, 0.3)))
 	return p
 
-static func scroll(child: Control) -> ScrollContainer:
-	var s := ScrollContainer.new()
+static func scroll(child: Control) -> DragScroll:
+	var s := DragScroll.new()
 	s.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	s.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL

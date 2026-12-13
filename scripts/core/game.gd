@@ -111,17 +111,17 @@ func start_match(cfg: Dictionary, on_done: Callable) -> void:
 	# screen alive (hidden) until the callback has run.
 	var prev := current
 	current = null
-	if prev and is_instance_valid(prev):
-		if prev is CanvasItem:
-			(prev as CanvasItem).visible = false
-		prev.process_mode = Node.PROCESS_MODE_DISABLED
+	if prev and is_instance_valid(prev) and prev.get_parent():
+		# take it out of the tree entirely: its 3D menu backdrop (arena, lights,
+		# warm-up players) must not render or light the match scene
+		prev.get_parent().remove_child(prev)
 	var done := [false]
 	var finish := func(res: Dictionary) -> void:
 		if done[0]:
 			return
 		done[0] = true
 		on_done.call(res)
-		if prev and is_instance_valid(prev) and prev != current:
+		if prev and is_instance_valid(prev) and prev != current and not prev.is_inside_tree():
 			prev.queue_free()
 	ms.finished.connect(func(res): finish.call(res))
 	ms.quit_requested.connect(func(): finish.call({}))

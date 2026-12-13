@@ -40,6 +40,17 @@ for (const s of steps) {
     if (mode === 'iphone') await page.touchscreen.tap(s.click[0], s.click[1]);
     else await page.mouse.click(s.click[0], s.click[1]);
   }
+  if (s.swipe) {
+    // {"swipe":[x0,y0,x1,y1]} — a one-finger drag via CDP touch events
+    const cdp = await ctx.newCDPSession(page);
+    const [x0, y0, x1, y1] = s.swipe;
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y: y0 }] });
+    for (let k = 1; k <= 12; k++) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x0 + (x1 - x0) * k / 12, y: y0 + (y1 - y0) * k / 12 }] });
+      await page.waitForTimeout(16);
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  }
   if (s.key) await page.keyboard.press(s.key);
   if (s.down) await page.keyboard.down(s.down);
   if (s.up) await page.keyboard.up(s.up);

@@ -18,7 +18,8 @@ func _ready() -> void:
 	v.add_child(UIKit.row("每局分數", UIKit.selector(3, [15, 21, 25].find(int(Save.data["settings"].get("points", 15))), func(i): return "%d 分（生涯與盃賽）" % [15, 21, 25][i], func(i): Save.set_setting("points", [15, 21, 25][i]), 520)))
 	v.add_child(UIKit.row("鏡頭", UIKit.selector(2, int(Save.setting("camera")), func(i): return ["轉播視角", "近距離"][i], func(i): Save.set_setting("camera", i), 520)))
 	v.add_child(UIKit.row("畫質", UIKit.selector(2, int(Save.setting("quality")), func(i): return ["流暢（手機推薦）", "高畫質（陰影、反鋸齒、光暈）"][i], func(i): Save.set_setting("quality", i), 520)))
-	if Game.is_web:
+	if Game.is_web and not Game.is_ios:
+		# iPhone Safari has no fullscreen API (add to home screen instead)
 		v.add_child(UIKit.row("全螢幕", UIKit.button("切換全螢幕", func():
 			if DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN:
 				DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)

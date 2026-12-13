@@ -21,6 +21,8 @@ func _ready() -> void:
 	Game.current.call("_start")
 	await _wait(0.8)
 	check(Game.current is MatchScreen, "quick match starts")
+	check(_count(get_tree().root, "MenuBackdrop") == 0, "menu backdrop is not rendered during the match")
+	check(_count(get_tree().root, "Athlete") == 12, "exactly 12 players in the scene (%d)" % _count(get_tree().root, "Athlete"))
 	Game.current.toggle_pause()
 	await _wait(0.1)
 	_press(Game.current.pause_panel, "離開比賽")
@@ -33,6 +35,22 @@ func _ready() -> void:
 	await _wait(0.8)
 	await _finish_match()
 	check(_at("result_screen.gd"), "finished quick match shows results (at %s)" % _where())
+	# single-set quick match (一局決勝): losing the only set must end the match
+	Game.goto("res://scripts/ui/screens/quick_screen.gd")
+	await _wait(0.3)
+	Game.current.set("length", 0)
+	Game.current.call("_start")
+	await _wait(0.8)
+	var m1: Match = Game.current.match_node
+	check(m1.sets_to_win == 1, "single-set format")
+	m1.teams[1].score = m1.set_target_points() - 1
+	m1.teams[0].score = m1.set_target_points() - 3
+	m1.rally_over = false
+	m1.phase = "rally"
+	m1._point(1, "in", {})
+	m1._after_point()
+	await _wait(2.2)
+	check(_at("result_screen.gd"), "losing a one-set match shows results (at %s)" % _where())
 	# career match → finish → result, league advanced
 	Save.new_profile()
 	Career.new_season(1)
@@ -89,6 +107,12 @@ func _press(n: Node, text: String) -> void:
 	check(b != null, "button %s exists" % text)
 	if b:
 		b.emit_signal("pressed")
+
+func _count(n: Node, cls: String) -> int:
+	var k := 1 if n.get_script() and n.get_script().get_global_name() == cls else 0
+	for c in n.get_children():
+		k += _count(c, cls)
+	return k
 
 func _find(n: Node, t: String) -> Button:
 	if n is Button and n.text == t:
