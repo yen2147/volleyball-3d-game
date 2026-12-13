@@ -26,15 +26,15 @@ func _ready() -> void:
 	p.add_child(v)
 	v.add_child(UIKit.row("我方球隊", UIKit.selector(team_ids.size(), my_i, func(i): return _team_text(i), func(i):
 		my_i = i
-		_refresh())))
+		_refresh(), 600)))
 	v.add_child(UIKit.row("對手", UIKit.selector(team_ids.size(), opp_i, func(i): return _team_text(i), func(i):
 		opp_i = i
-		_refresh())))
+		_refresh(), 600)))
 	v.add_child(UIKit.row("電腦難度", UIKit.selector(DB.DIFFICULTY.size(), diff, func(i): return DB.DIFFICULTY[i]["name"] + "－" + DB.DIFFICULTY[i]["desc"], func(i):
 		diff = i
-		Save.set_setting("difficulty", i), 560)))
-	v.add_child(UIKit.row("賽制", UIKit.selector(LENGTHS.size(), length, func(i): return LENGTHS[i][0], func(i): length = i)))
-	v.add_child(UIKit.row("每局分數", UIKit.selector(POINTS.size(), points_i, func(i): return "%d 分（決勝局 15 分）" % POINTS[i], func(i): points_i = i)))
+		Save.set_setting("difficulty", i), 600)))
+	v.add_child(UIKit.row("賽制", UIKit.selector(LENGTHS.size(), length, func(i): return LENGTHS[i][0], func(i): length = i, 600)))
+	v.add_child(UIKit.row("每局分數", UIKit.selector(POINTS.size(), points_i, func(i): return "%d 分（決勝局 15 分）" % POINTS[i], func(i): points_i = i, 600)))
 	preview = UIKit.label("", 22, UIKit.MUTED)
 	v.add_child(preview)
 	var go := UIKit.button("開始比賽", func(): _start(), 32, 360, true)

@@ -74,7 +74,7 @@ func _roster() -> Control:
 		b.pressed.connect(func(): _tap_player(ii))
 		var inner := UIKit.hbox(14)
 		inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		inner.set_anchors_preset(Control.PRESET_FULL_RECT)
+		inner.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		inner.offset_left = 14
 		b.add_child(inner)
 		var tag := UIKit.label(("先發・" + _slot_name(slot)) if slot >= 0 else "替補", 19, UIKit.GOLD if slot >= 0 else UIKit.MUTED)

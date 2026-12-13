@@ -21,6 +21,10 @@ func run() -> void:
 	var bot := float(args[6]) if args.size() > 6 else -1.0
 	var db = get_node("/root/DB")
 	get_node("/root/Save").disabled = true
+	if db.team(home_id) == null or db.team(away_id) == null:
+		print("unknown team id: ", home_id, " / ", away_id)
+		get_tree().quit(2)
+		return
 	var agg := {}
 	var wins := [0, 0]
 	var total_rallies := 0
@@ -35,7 +39,7 @@ func run() -> void:
 		if bot >= 0.0:
 			m.bot_sigma = bot
 		m.game_event.connect(func(kind, info):
-			if kind in ["missinfo", "assist", "timing", "msg"]:
+			if kind in ["missinfo", "assist", "timing", "msg", "noplan"]:
 				var who := ""
 				if info.has("player"):
 					who = "H" if (info["player"] as Athlete).team_idx == 0 else "A"
@@ -50,6 +54,8 @@ func run() -> void:
 		while m.phase != "over" and steps < 120 * 60 * 90:
 			m.step(VB.SIM_DT)
 			steps += 1
+			if steps % (120 * 120) == 0 and OS.get_environment("SIM_TRACE") != "":
+				print("  t=%.0f phase=%s score %d-%d touch=%s" % [m.time, m.phase, m.teams[0].score, m.teams[1].score, m.last_touch_type])
 		var r := m.result()
 		wins[r["winner"]] += 1
 		for h in m.history:

@@ -6,7 +6,7 @@ func _ready() -> void:
 	Game.main.add_child(backdrop)
 	Sfx.music("menu")
 	var shade := ColorRect.new()
-	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var grad := Gradient.new()
 	grad.set_color(0, Color(0.02, 0.04, 0.10, 0.92))
@@ -17,12 +17,12 @@ func _ready() -> void:
 	gt.fill_to = Vector2(1, 0)
 	var tr := TextureRect.new()
 	tr.texture = gt
-	tr.set_anchors_preset(Control.PRESET_FULL_RECT)
+	tr.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	tr.stretch_mode = TextureRect.STRETCH_SCALE
 	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(tr)
 	var margin := MarginContainer.new()
-	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var sl := int(maxf(48.0, Game.safe_left + 20.0))
 	margin.add_theme_constant_override("margin_left", sl)
 	margin.add_theme_constant_override("margin_right", sl)

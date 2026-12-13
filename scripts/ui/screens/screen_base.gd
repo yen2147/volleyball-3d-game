@@ -8,7 +8,7 @@ var coin_lbl: Label
 var backdrop: Node3D
 
 func _init() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 func build_frame(title_text: String, back: Callable = Callable(), with_backdrop := true) -> void:
 	if with_backdrop:
@@ -16,11 +16,11 @@ func build_frame(title_text: String, back: Callable = Callable(), with_backdrop 
 		Game.main.add_child(backdrop)
 	var shade := ColorRect.new()
 	shade.color = Color(0.03, 0.05, 0.12, 0.55)
-	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(shade)
 	var margin := MarginContainer.new()
-	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var sl := int(maxf(28.0, Game.safe_left))
 	margin.add_theme_constant_override("margin_left", sl)
 	margin.add_theme_constant_override("margin_right", sl)

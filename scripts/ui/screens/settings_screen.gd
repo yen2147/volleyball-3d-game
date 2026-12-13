@@ -49,10 +49,10 @@ func _toggle(key: String, labels: Array) -> HBoxContainer:
 func _confirm_reset() -> void:
 	var dim := ColorRect.new()
 	dim.color = Color(0, 0, 0, 0.6)
-	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(dim)
 	var c := CenterContainer.new()
-	c.set_anchors_preset(Control.PRESET_FULL_RECT)
+	c.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.add_child(c)
 	var p := UIKit.panel(30)
 	c.add_child(p)

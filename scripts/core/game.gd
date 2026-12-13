@@ -13,6 +13,10 @@ var current: Node
 var toast_layer: CanvasLayer
 var _toasts: Array = []
 
+func _input(ev: InputEvent) -> void:
+	if ev is InputEventScreenTouch and not is_touch:
+		is_touch = true
+
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_setup_input()
@@ -20,7 +24,7 @@ func _ready() -> void:
 	is_ios = OS.has_feature("web_ios")
 	is_touch = DisplayServer.is_touchscreen_available() and (OS.has_feature("web_ios") or OS.has_feature("web_android") or OS.has_feature("mobile"))
 	if is_web:
-		var r = JavaScriptBridge.eval("(('ontouchstart' in window) || navigator.maxTouchPoints > 1) && !window.matchMedia('(pointer: fine)').matches", true)
+		var r = JavaScriptBridge.eval("(('ontouchstart' in window) || navigator.maxTouchPoints > 0) && (window.matchMedia('(pointer: coarse)').matches || !window.matchMedia('(pointer: fine)').matches)", true)
 		if r is bool and r:
 			is_touch = true
 		var sl = JavaScriptBridge.eval("parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--sal')) || 0", true)

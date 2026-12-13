@@ -38,9 +38,13 @@ func _process(delta: float) -> void:
 	var target_pos: Vector3
 	var target_look: Vector3
 	if mode == 0:
-		fov = 44.0 if aspect > 1.9 else 48.0
+		fov = 50.0 if aspect > 1.9 else 48.0
 		target_pos = Vector3(bx * 0.3, 6.4 + (far_k - 1.0) * 3.0, 15.2 + (far_k - 1.0) * 6.0 + bz * 0.1)
 		target_look = Vector3(bx * 0.45, 0.4, -2.6 + bz * 0.22)
+		if bz > 8.5 and match_ref and match_ref.phase in ["pre_serve", "toss"]:
+			# our server stands behind the end line: keep them in frame
+			target_look.z += 1.6
+			target_pos.y += 0.8
 	else:
 		fov = 56.0
 		target_pos = Vector3(bx * 0.45, 4.6 + (far_k - 1.0) * 2.0, 13.8 + (far_k - 1.0) * 5.0 + bz * 0.18)

@@ -127,12 +127,12 @@ func _build_hud() -> void:
 	hud.layer = 5
 	add_child(hud)
 	var root := Control.new()
-	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.theme = UIKit.init_theme()
 	hud.add_child(root)
 	overlay = Control.new()
-	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	overlay.draw.connect(_draw_overlay)
 	root.add_child(overlay)
@@ -171,7 +171,9 @@ func _build_hud() -> void:
 	name_r.custom_minimum_size.x = 140
 	hb.add_child(name_r)
 	hb.add_child(UIKit.color_chip(t1.color1, Vector2(16, 40)))
-	sets_lbl = UIKit.label("", 20, UIKit.MUTED)
+	sets_lbl = UIKit.label("", 20, UIKit.INK)
+	sets_lbl.add_theme_constant_override("outline_size", 8)
+	sets_lbl.add_theme_color_override("font_outline_color", Color(0.03, 0.05, 0.1, 0.9))
 	sets_lbl.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	sets_lbl.position = Vector2(-300, 74)
 	sets_lbl.custom_minimum_size = Vector2(600, 0)
@@ -357,6 +359,10 @@ func _update_hints() -> void:
 	elif a and not a.block_info.is_empty() and not a.airborne:
 		txt = "對手要進攻！按「跳躍」攔網　左右移動調整位置"
 		touch.hint_b = "攔網"
+	if is_touch:
+		txt = txt.replace("「擊球」", "橘色鍵").replace("「跳躍」", "藍色鍵").replace("擊球＝", "橘色鍵＝").replace("跳躍＝", "藍色鍵＝").replace("吊球＝", "吊球鍵＝").replace("方向控制落點", "搖桿控制落點")
+	else:
+		txt = txt.replace("「擊球」", "「擊球 J」").replace("「跳躍」", "「跳躍 K」").replace("吊球＝", "L＝")
 	hint_lbl.text = txt
 
 func _draw_overlay() -> void:
@@ -618,10 +624,10 @@ func toggle_pause() -> void:
 func _make_pause() -> Control:
 	var dim := ColorRect.new()
 	dim.color = Color(0, 0, 0, 0.55)
-	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.theme = UIKit.init_theme()
 	var c := CenterContainer.new()
-	c.set_anchors_preset(Control.PRESET_FULL_RECT)
+	c.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.add_child(c)
 	var p := UIKit.panel(32)
 	c.add_child(p)

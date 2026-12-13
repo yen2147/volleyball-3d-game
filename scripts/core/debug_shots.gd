@@ -12,8 +12,23 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	dir = args[1] if args.size() > 1 else dir
 	what = args[2] if args.size() > 2 else "match"
+	if args.size() > 4:
+		var a0 := float(args[4])
+		var a1 := float(args[5])
+		var st := float(args[6])
+		times = []
+		var x := a0
+		while x <= a1:
+			times.append(x)
+			x += st
 	DirAccess.make_dir_recursive_absolute(dir)
 	Save.disabled = true
+	if OS.get_environment("SHOT_TOUCH") != "":
+		Game.is_touch = true
+	if OS.get_environment("SHOT_SPEED") != "":
+		Save.set_setting("speed", float(OS.get_environment("SHOT_SPEED")))
+	if OS.get_environment("SHOT_CAM") != "":
+		Save.set_setting("camera", int(OS.get_environment("SHOT_CAM")))
 	await get_tree().process_frame
 	await get_tree().process_frame
 	if what == "match" or what == "human":

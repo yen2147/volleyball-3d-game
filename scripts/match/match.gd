@@ -18,6 +18,7 @@ var time := 0.0
 var phase := "init"           # pre_serve, toss, rally, dead, between_sets, over
 var phase_t := 0.0
 var serving := 0
+var first_server := 0
 var set_no := 1
 var points_to_win := 25
 var deciding_points := 15
@@ -97,6 +98,7 @@ func setup(c: Dictionary) -> void:
 			d = {"name": "隊友", "react": 0.16, "err": 1.0, "skill": 1.0, "read": 0.78, "aggr": 0.7}
 		teams[i].ai = TeamAI.new(self, teams[i], d, rng)
 	serving = int(c.get("first_serve", rng.randi() % 2))
+	first_server = serving
 
 func _spawn_team(i: int, d: TeamData, side: int, is_human: bool) -> MatchTeam:
 	var t := MatchTeam.new()
@@ -485,6 +487,20 @@ func _plan_touch(r: MatchTeam, k: int, after_t: float) -> void:
 			best_sc = sc
 			best = c
 			best_a = a
+	if best_a == null and kind == "set":
+		# scramble: anyone chases a wild pass, diving if needed (bump set)
+		for a in r.players:
+			if a == last_toucher and touch_team == r.idx:
+				continue
+			var c2 := _find_contact(r, a, "dig", after_t, rt)
+			if not c2.is_empty() and float(c2["score"]) < best_sc:
+				best_sc = c2["score"]
+				best = c2
+				best_a = a
+	if best_a == null:
+		if not visual:
+			var l := ball.landing()
+			game_event.emit("noplan", {"label": "%s land(%.0f,%.0f) in=%s k=%d" % [kind, l.x, l.z, VB.in_court(Vector3(l.x, 0, l.z)), k]})
 	if best_a == null:
 		if kind == "attack":
 			# hitter can't make it: anyone keeps it alive as a free ball
@@ -685,6 +701,11 @@ func _check_ground(t: MatchTeam, a: Athlete, pl: Dictionary) -> void:
 			tmod = _timing_mod(pa - tc, a, pl.get("early", false))
 	if ok:
 		_resolve_ground(t, a, pl, hd, tmod)
+	elif ball.flying and ball.pos.y > a.hand_height() + 0.45 and ball.vel.y > -12.0 and not pl.get("human", false) and int(pl.get("late_replans", 0)) < 2:
+		# ball is still above us (path changed since planning): re-plan instead of whiffing
+		pl["late_replans"] = int(pl.get("late_replans", 0)) + 1
+		a.plan = {}
+		replan()
 	elif time > tc + 0.12:
 		_miss(t, a, "")
 
@@ -714,7 +735,7 @@ func _miss(t: MatchTeam, a: Athlete, why: String) -> void:
 	if not visual:
 		var pl := a.plan
 		var hd := Vector2(ball.pos.x - a.pos.x, ball.pos.z - a.pos.z).length()
-		game_event.emit("missinfo", {"player": a, "label": "%s/%s hd>%.1f y%.1f" % [pl.get("type", "?"), why, snappedf(hd, 0.5), snappedf(ball.pos.y, 0.5)]})
+		game_event.emit("missinfo", {"player": a, "label": "%s/%s hd>%.1f y%.1f in:%s pp:%.1f" % [pl.get("type", "?"), why, snappedf(hd, 0.5), snappedf(ball.pos.y, 0.5), last_touch_type, float(pl.get("point", Vector3.ZERO).y) if pl.get("point") is Vector3 else -1.0]})
 	a.plan = {}
 	if why != "":
 		game_event.emit("msg", {"text": why})
@@ -754,6 +775,8 @@ func _do_pass(t: MatchTeam, a: Athlete, typ: String, hd: float, tmod: float, div
 		hard += 0.08 + ball.wob.x * 0.02
 	if last_touch_type in ["free", "deflect"]:
 		hard -= 0.15
+	elif last_touch_type == "serve":
+		hard *= 0.8
 	var skill := a.data.n("rcv") * _skill(t) + (0.06 if a.data.has_skill("guardian") else 0.0) + _clutch(t, a)
 	var q := 0.38 + skill * 0.6 - hard * 0.38 + _q_noise(t) + tmod
 	if dived:
@@ -1281,10 +1304,15 @@ func _point(winner: int, reason: String, info: Dictionary) -> void:
 			credit = "ace"
 			credited = last_toucher
 			w.stat_add(credited, "aces")
+			if not visual:
+				var lp := ball.pos
+				game_event.emit("noplan", {"label": "ACE untouched x%.0f z%.0f" % [lp.x, absf(lp.z)]})
 		elif serve_crossed and touch_count <= 1 and touch_team == 1 - winner and crosses == 1 and last_attack.is_empty() and rally_touches <= 2:
 			credit = "ace"
 			credited = teams[serving].server()
 			w.stat_add(credited, "aces")
+			if not visual:
+				game_event.emit("noplan", {"label": "ACE shank"})
 		elif touch_team == 1 - winner and last_toucher != null:
 			credit = "error"
 			if last_touch_type == "serve":
@@ -1338,7 +1366,10 @@ func _after_point() -> void:
 			return
 		phase = "between_sets"
 		phase_t = 0.0
-		serving = 1 - serving if set_no % 2 == 1 else serving
+		# first serve alternates set by set; line-ups return to their starting rotation
+		serving = first_server if (set_no + 1) % 2 == 1 else 1 - first_server
+		for t in teams:
+			t.rot = [0, 1, 2, 3, 4, 5]
 		score_changed.emit()
 		return
 	_new_rally()
