@@ -33,7 +33,7 @@ func _ready() -> void:
 	await get_tree().process_frame
 	if what == "match" or what == "human":
 		var cfg := {"home": Save.my_team, "away": DB.team("steel"), "human": 0 if what == "human" else -1, "difficulty": 1,
-			"sets_to_win": 1, "points": 15, "arena": int(args[3]) if args.size() > 3 else 1, "seed": 5, "first_serve": 1}
+			"sets_to_win": 1, "points": 15, "arena": int(args[3]) if args.size() > 3 else 1, "seed": 5, "first_serve": int(OS.get_environment("SHOT_FS")) if OS.get_environment("SHOT_FS") != "" else 1}
 		Game.start_match(cfg, func(_r): pass)
 	elif what.ends_with(".gd"):
 		Game.goto("res://scripts/ui/screens/" + what)

@@ -88,6 +88,16 @@ func _exit_tree() -> void:
 
 # ------------------------------------------------------------------ HUD ---
 
+const AIM_COLOR := Color(0.25, 0.95, 1.0, 0.95)
+
+func _marker_mat(c: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = c
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.no_depth_test = false
+	return m
+
 func _build_markers() -> void:
 	land_marker = MeshInstance3D.new()
 	var tm := TorusMesh.new()
@@ -105,21 +115,39 @@ func _build_markers() -> void:
 	land_marker.visible = false
 	land_marker.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	world.add_child(land_marker)
+	# serve target: bright cyan ring + dot with a dark rim, readable on orange and blue courts
 	aim_marker = MeshInstance3D.new()
 	var tm2 := TorusMesh.new()
-	tm2.inner_radius = 0.55
-	tm2.outer_radius = 0.7
-	tm2.rings = 28
+	tm2.inner_radius = 0.5
+	tm2.outer_radius = 0.72
+	tm2.rings = 32
 	tm2.ring_segments = 4
 	aim_marker.mesh = tm2
-	var m2 := StandardMaterial3D.new()
-	m2.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m2.albedo_color = Color(1.0, 0.55, 0.2, 0.9)
-	m2.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	aim_marker.material_override = m2
+	aim_marker.material_override = _marker_mat(AIM_COLOR)
 	aim_marker.scale = Vector3(1, 0.1, 1)
 	aim_marker.visible = false
 	aim_marker.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var rim := MeshInstance3D.new()
+	var tm3 := TorusMesh.new()
+	tm3.inner_radius = 0.7
+	tm3.outer_radius = 0.84
+	tm3.rings = 32
+	tm3.ring_segments = 4
+	rim.mesh = tm3
+	rim.material_override = _marker_mat(Color(0.03, 0.06, 0.16, 0.85))
+	rim.position.y = -0.05
+	rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	aim_marker.add_child(rim)
+	var dot := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.16
+	cyl.bottom_radius = 0.16
+	cyl.height = 0.05
+	cyl.radial_segments = 16
+	dot.mesh = cyl
+	dot.material_override = _marker_mat(AIM_COLOR)
+	dot.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	aim_marker.add_child(dot)
 	world.add_child(aim_marker)
 
 func _build_hud() -> void:
@@ -316,6 +344,8 @@ func _update_markers() -> void:
 		var t := m.teams[m.human_idx]
 		aim_marker.visible = true
 		aim_marker.position = VB.court_to_world(t.s, aim.x, -aim.y, 0.03)
+		var pulse := 1.3 + 0.1 * sin(Time.get_ticks_msec() * 0.008)
+		aim_marker.scale = Vector3(pulse, 0.1, pulse)
 	for t in m.teams:
 		for a in t.players:
 			var on := t.human and a == _human_active()
@@ -426,9 +456,13 @@ func _draw_aim_preview(a: Athlete) -> void:
 	if cam.is_position_behind(w):
 		return
 	var sp := cam.unproject_position(w)
-	overlay.draw_arc(sp, 22.0, 0, TAU, 24, Color(UIKit.RED, 0.9), 4.0, true)
-	overlay.draw_line(sp + Vector2(-14, 0), sp + Vector2(14, 0), Color(UIKit.RED, 0.9), 3.0)
-	overlay.draw_line(sp + Vector2(0, -14), sp + Vector2(0, 14), Color(UIKit.RED, 0.9), 3.0)
+	var dark := Color(0.03, 0.06, 0.16, 0.85)
+	overlay.draw_arc(sp, 22.0, 0, TAU, 24, dark, 8.0, true)
+	overlay.draw_line(sp + Vector2(-15, 0), sp + Vector2(15, 0), dark, 6.0)
+	overlay.draw_line(sp + Vector2(0, -15), sp + Vector2(0, 15), dark, 6.0)
+	overlay.draw_arc(sp, 22.0, 0, TAU, 24, AIM_COLOR, 4.0, true)
+	overlay.draw_line(sp + Vector2(-14, 0), sp + Vector2(14, 0), AIM_COLOR, 3.0)
+	overlay.draw_line(sp + Vector2(0, -14), sp + Vector2(0, 14), AIM_COLOR, 3.0)
 
 func _show_banner(t: String, sub := "", dur := 1.6, col := UIKit.INK) -> void:
 	banner.text = t

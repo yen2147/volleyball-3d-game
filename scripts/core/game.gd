@@ -82,6 +82,10 @@ func boot(main_node: Node) -> void:
 	if args.size() > 0 and args[0] == "shots":
 		var d: Node = load("res://scripts/core/debug_shots.gd").new()
 		main.add_child(d)
+	elif args.size() > 1 and args[0] == "uitest":
+		# developer hook: run a UI flow test script from tests/ inside the real app
+		var u: Node = load("res://tests/%s.gd" % args[1]).new()
+		main.add_child(u)
 
 func show_screen(node: Node) -> void:
 	if current and is_instance_valid(current):
@@ -103,8 +107,24 @@ func goto(script_path: String, args := {}) -> void:
 func start_match(cfg: Dictionary, on_done: Callable) -> void:
 	var ms := MatchScreen.new()
 	ms.setup(cfg)
-	ms.finished.connect(func(res): on_done.call(res))
-	ms.quit_requested.connect(func(): on_done.call({}))
+	# The callback usually lives on the screen that started the match, so keep that
+	# screen alive (hidden) until the callback has run.
+	var prev := current
+	current = null
+	if prev and is_instance_valid(prev):
+		if prev is CanvasItem:
+			(prev as CanvasItem).visible = false
+		prev.process_mode = Node.PROCESS_MODE_DISABLED
+	var done := [false]
+	var finish := func(res: Dictionary) -> void:
+		if done[0]:
+			return
+		done[0] = true
+		on_done.call(res)
+		if prev and is_instance_valid(prev) and prev != current:
+			prev.queue_free()
+	ms.finished.connect(func(res): finish.call(res))
+	ms.quit_requested.connect(func(): finish.call({}))
 	show_screen(ms)
 
 func show_toast(text: String) -> void:
