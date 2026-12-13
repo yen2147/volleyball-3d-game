@@ -360,6 +360,8 @@ func _update_hints() -> void:
 	if m.human_idx < 0:
 		hint_lbl.text = ""
 		return
+	if a:
+		info_lbl.text = "控制：#%d %s（%s）" % [a.data.number, a.data.name, PlayerData.ROLE_SHORT[a.role]]
 	if m.phase == "pre_serve" and m.serving == m.human_idx:
 		txt = "移動調整落點　擊球＝飄球發球　跳躍＝跳發" if m.phase_t > 0.8 else ""
 		touch.hint_a = "飄球"
@@ -374,7 +376,10 @@ func _update_hints() -> void:
 				txt = "光圈縮到最小時按「擊球」"
 				touch.hint_a = "接球"
 			"set":
-				txt = "方向選攻擊手：←左側　↑快攻　→右側　↓後排　吊球＝二次球"
+				if is_touch:
+					txt = "左半邊滑動選舉球位置，光圈縮小時按舉球　吊球鍵＝二次球"
+				else:
+					txt = "方向鍵選舉球：←大砲 ↖B快 ↑A快 ↗C快 →背舉 ↘D快 ↓後排　L＝二次球"
 				touch.hint_a = "舉球"
 			"attack":
 				if not a.airborne:
@@ -395,6 +400,65 @@ func _update_hints() -> void:
 		txt = txt.replace("「擊球」", "「擊球 J」").replace("「跳躍」", "「跳躍 K」").replace("吊球＝", "L＝")
 	hint_lbl.text = txt
 
+const SET_MENU_ANGLES := {"right": 0.0, "quick_c": 45.0, "quick_a": 90.0, "quick_b": 135.0, "left": 180.0, "pipe": 250.0, "quick_d": 315.0}
+
+## Swipe / direction menu for the setter: a fan of set calls around the stick,
+## plus a marker on the court where the chosen hitter will attack.
+func _draw_set_menu() -> void:
+	var m := match_node
+	var t := m.teams[m.human_idx]
+	var vp := overlay.get_rect().size
+	var c := Vector2(200.0, vp.y - 200.0)   # bottom-left, clear of the court
+	if is_touch:
+		c = touch.stick_center if touch.stick_idx != -1 else Vector2(touch.safe.position.x + 170.0, vp.y - 150.0)
+	var pick: String = m.hum.get("set_pick", "")
+	var avail := t.ai.calls_available()
+	var font := UIKit.font_black
+	var R := 122.0
+	overlay.draw_circle(c, R + 46.0, Color(0.03, 0.06, 0.16, 0.35))
+	for call in SET_MENU_ANGLES:
+		var ang := deg_to_rad(float(SET_MENU_ANGLES[call]))
+		var p := c + Vector2(cos(ang), -sin(ang)) * R
+		var on: bool = call == pick
+		var ok: bool = avail.has(call)
+		var fill := Color(0.06, 0.1, 0.24, 0.85)
+		var ring := Color(1, 1, 1, 0.6)
+		var txt_col := Color.WHITE
+		if on:
+			fill = Color(0.25, 0.95, 1.0, 0.95)
+			ring = Color.WHITE
+			txt_col = Color(0.03, 0.06, 0.16)
+			overlay.draw_line(c, p, Color(0.25, 0.95, 1.0, 0.8), 5.0, true)
+		elif not ok:
+			fill = Color(0.2, 0.2, 0.25, 0.55)
+			ring = Color(1, 1, 1, 0.2)
+			txt_col = Color(1, 1, 1, 0.35)
+		overlay.draw_circle(p, 38.0, fill)
+		overlay.draw_arc(p, 38.0, 0, TAU, 32, ring, 3.0, true)
+		var label: String = TeamAI.LANES[call]["short"]
+		var sz := font.get_string_size(label, HORIZONTAL_ALIGNMENT_CENTER, -1, 24)
+		overlay.draw_string(font, p + Vector2(-sz.x / 2.0, 9.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, txt_col)
+	overlay.draw_circle(c, 10.0, Color(1, 1, 1, 0.5))
+	# where the chosen set goes
+	if pick != "":
+		var lane: Dictionary = TeamAI.LANES["pipe" if pick == "pipe" and not avail.has("pipe") else pick]
+		if pick == "pipe":
+			for a2 in t.players:
+				var ln: Variant = t.ai.hitter_lane(a2)
+				if ln != null and (ln as Dictionary).get("back", false):
+					lane = ln
+					break
+		var cc: Vector2 = lane["contact"]
+		var w := VB.court_to_world(t.s, cc.x, cc.y, 0.05)
+		if not cam.is_position_behind(w):
+			var sp := cam.unproject_position(w)
+			overlay.draw_arc(sp, 26.0, 0, TAU, 32, Color(0.03, 0.06, 0.16, 0.85), 9.0, true)
+			overlay.draw_arc(sp, 26.0, 0, TAU, 32, Color(0.25, 0.95, 1.0, 0.95), 5.0, true)
+			var lb: String = lane["label"]
+			var sz2 := font.get_string_size(lb, HORIZONTAL_ALIGNMENT_CENTER, -1, 24)
+			overlay.draw_string_outline(font, sp + Vector2(-sz2.x / 2.0, -38.0), lb, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, 8, Color(0.03, 0.06, 0.16, 0.9))
+			overlay.draw_string(font, sp + Vector2(-sz2.x / 2.0, -38.0), lb, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color(0.25, 0.95, 1.0))
+
 func _draw_overlay() -> void:
 	var m := match_node
 	if m.human_idx < 0:
@@ -410,6 +474,8 @@ func _draw_overlay() -> void:
 		overlay.draw_rect(Rect2(r.position.x + w * 0.72, r.position.y, w * 0.16, r.size.y), Color(UIKit.GOLD, 0.55))
 		overlay.draw_rect(Rect2(r.position, Vector2(w * float(m.hum["gauge"]), r.size.y)), Color(UIKit.ORANGE, 0.9))
 		overlay.draw_string(font, r.position + Vector2(0, -10), "力量", HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color.WHITE)
+	if m.set_window():
+		_draw_set_menu()
 	if a == null or m.phase != "rally":
 		return
 	var pl := a.plan
@@ -511,6 +577,8 @@ func _update_score() -> void:
 func _on_event(kind: String, info: Dictionary) -> void:
 	var m := match_node
 	match kind:
+		"set_call":
+			Sfx.play("click", 0.7)
 		"serve":
 			Sfx.play("serve_jump" if info["kind"] == "jump" else "hit_soft", 1.0)
 			if info["kind"] == "jump":

@@ -18,10 +18,10 @@ const SKILLS := {
 }
 
 const DIFFICULTY := [
-	{"name": "新手", "react": 0.34, "err": 1.85, "skill": 0.72, "read": 0.40, "aggr": 0.40, "desc": "對手常失誤，適合剛上手"},
-	{"name": "業餘", "react": 0.22, "err": 1.20, "skill": 0.92, "read": 0.65, "aggr": 0.65, "desc": "均衡的對手，會打出有威脅的攻擊"},
-	{"name": "職業", "react": 0.15, "err": 0.92, "skill": 1.02, "read": 0.82, "aggr": 0.85, "desc": "快速讀攔、精準攻擊，需要穩定操作"},
-	{"name": "傳奇", "react": 0.10, "err": 0.72, "skill": 1.10, "read": 0.95, "aggr": 1.0, "desc": "頂尖戰術與失誤極少的強敵"},
+	{"name": "新手", "react": 0.40, "err": 2.2, "skill": 0.62, "read": 0.32, "aggr": 0.32, "desc": "對手常失誤，適合剛上手"},
+	{"name": "業餘", "react": 0.28, "err": 1.55, "skill": 0.80, "read": 0.52, "aggr": 0.55, "desc": "均衡的對手，會打出有威脅的攻擊"},
+	{"name": "職業", "react": 0.19, "err": 1.15, "skill": 0.93, "read": 0.72, "aggr": 0.78, "desc": "快速讀攔、精準攻擊，需要穩定操作"},
+	{"name": "傳奇", "react": 0.13, "err": 0.88, "skill": 1.03, "read": 0.88, "aggr": 0.95, "desc": "頂尖戰術與失誤極少的強敵"},
 ]
 
 const ARENAS := [

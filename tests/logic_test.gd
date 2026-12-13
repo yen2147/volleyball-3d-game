@@ -20,6 +20,7 @@ func _ready() -> void:
 	_test_save_roundtrip()
 	_test_career_season()
 	_test_ball_physics()
+	await _test_set_calls()
 	print("LOGIC TESTS: %d passed, %d failed" % [passed, failed])
 	get_tree().quit(1 if failed > 0 else 0)
 
@@ -163,3 +164,37 @@ func _test_ball_physics() -> void:
 	check(VB.in_court(Vector3(lp.x, 0, lp.z)) and lp.z < 0, "jump serve lands in opponent court")
 	var nh := VB.net_cross_height(sp, vs, spin)
 	check(nh.x > VB.NET_H, "jump serve clears the net (%.2f)" % nh.x)
+
+func _test_set_calls() -> void:
+	# every set call the player can pick is executed and attacked by the right hitter
+	for call in TeamAI.CALLS:
+		var m := Match.new()
+		add_child(m)
+		m.setup({"home": DB.team("academy"), "away": DB.team("steel"), "human": 0, "visual": false, "seed": 11,
+			"points": 25, "sets_to_win": 1, "first_serve": 0, "assist": 1})
+		m.drill_mode = true
+		m.human_types = ["set"]
+		m.start()
+		m.drill_toss(0)
+		var got := {"lane": "", "hit": false, "window": false}
+		m.game_event.connect(func(k, info):
+			if k == "set" and info["team"] == 0:
+				got["lane"] = info["call"]
+			if k == "attack" and info["team"] == 0:
+				got["hit"] = true)
+		for i in 600:
+			if m.set_window():
+				got["window"] = true
+				m.human_set_pick(call)
+			m.step(VB.SIM_DT)
+			if got["hit"]:
+				break
+		check(got["window"], "set window opens (%s)" % call)
+		check(got["lane"] == call, "set call %s executed (got %s)" % [call, got["lane"]])
+		check(got["hit"], "hitter attacks the %s set" % call)
+		check(Match.set_call_from_dir(Vector2(cos(deg_to_rad(90.0)), sin(deg_to_rad(90.0)))) == "quick_a", "up = A quick")
+		m.queue_free()
+		await get_tree().process_frame
+	check(Match.set_call_from_dir(Vector2(-1, 0)) == "left" and Match.set_call_from_dir(Vector2(1, 0)) == "right", "left/right map")
+	check(Match.set_call_from_dir(Vector2(-0.7, 0.7)) == "quick_b" and Match.set_call_from_dir(Vector2(0.7, 0.7)) == "quick_c", "diagonals map to B/C")
+	check(Match.set_call_from_dir(Vector2(0.7, -0.7)) == "quick_d" and Match.set_call_from_dir(Vector2(0, -1)) == "pipe", "down = pipe, down-right = D")

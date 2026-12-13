@@ -19,6 +19,27 @@ var blockers: Array[Athlete] = []
 
 const SETTER_SPOT := Vector2(0.8, 0.9)
 
+## Attack lanes, team-relative (lx = right when facing the net, d = metres from the net).
+## The setter stands at SETTER_SPOT (right of centre), so C / D quicks are behind the setter.
+const LANES := {
+	"left": {"name": "left", "contact": Vector2(-3.5, 0.75), "approach": Vector2(-4.1, 3.7), "apex": 1.55, "label": "大砲（左側高球）", "short": "大砲"},
+	"quick_a": {"name": "quick_a", "contact": Vector2(0.2, 0.55), "approach": Vector2(0.5, 2.9), "apex": 0.3, "label": "A快（近體快）", "short": "A快", "quick": true},
+	"quick_b": {"name": "quick_b", "contact": Vector2(-1.5, 0.6), "approach": Vector2(-1.0, 3.0), "apex": 0.45, "label": "B快（短平快）", "short": "B快", "quick": true},
+	"quick_c": {"name": "quick_c", "contact": Vector2(1.6, 0.55), "approach": Vector2(1.3, 2.9), "apex": 0.35, "label": "C快（背快）", "short": "C快", "quick": true},
+	"quick_d": {"name": "quick_d", "contact": Vector2(3.0, 0.65), "approach": Vector2(2.3, 3.0), "apex": 0.55, "label": "D快（背溜）", "short": "D快", "quick": true},
+	"right": {"name": "right", "contact": Vector2(3.4, 0.8), "approach": Vector2(4.1, 3.7), "apex": 1.1, "label": "背舉（右側）", "short": "背舉"},
+	"pipe": {"name": "pipe", "contact": Vector2(-0.2, 3.5), "approach": Vector2(0.1, 6.6), "apex": 1.25, "label": "後排攻擊", "short": "後排", "back": true},
+	"pipe_r": {"name": "pipe_r", "contact": Vector2(2.6, 3.5), "approach": Vector2(2.9, 6.6), "apex": 1.25, "label": "後排攻擊（右）", "short": "後排", "back": true},
+}
+## Set calls the player can choose (pipe covers both back-row lanes).
+const CALLS := ["left", "quick_b", "quick_a", "quick_c", "quick_d", "right", "pipe"]
+
+static func call_of(lane_name: String) -> String:
+	return "pipe" if lane_name.begins_with("pipe") else lane_name
+
+## The quick the middle is running this rally (decided when the ball is passed).
+var quick_pick := "quick_a"
+
 func _init(match_node: Node, t, d: Dictionary, r: RandomNumberGenerator) -> void:
 	m = match_node
 	team = t
@@ -248,15 +269,51 @@ func hitter_lane(a: Athlete) -> Variant:
 	if front:
 		match a.role:
 			"OH":
-				return {"name": "left", "contact": Vector2(-3.5, 0.75), "approach": Vector2(-4.1, 3.7), "apex": 1.55, "label": "左側高球"}
+				return LANES["left"]
 			"MB":
-				return {"name": "quick", "contact": Vector2(0.15, 0.6), "approach": Vector2(0.6, 2.8), "apex": 0.3, "label": "中路快攻"}
+				return LANES[quick_pick]
 			_:
-				return {"name": "right", "contact": Vector2(3.4, 0.8), "approach": Vector2(4.1, 3.7), "apex": 1.1, "label": "右側背飛"}
-	if a.role == "OH" or a.role == "OPP":
-		var lx := -0.2 if a.role == "OH" else 2.6
-		return {"name": "pipe" if a.role == "OH" else "d", "contact": Vector2(lx, 3.5), "approach": Vector2(lx + 0.3, 6.6), "apex": 1.25, "label": "後排攻擊"}
+				return LANES["right"]
+	if a.role == "OH":
+		return LANES["pipe"]
+	if a.role == "OPP":
+		return LANES["pipe_r"]
 	return null
+
+## Pick the middle's quick for this rally and send them to its approach.
+func pre_pick(forced := "") -> void:
+	if forced != "":
+		quick_pick = forced
+	else:
+		var aggr: float = float(diff.get("aggr", 0.6))
+		var r := rng.randf()
+		if r < 0.55 - aggr * 0.25:
+			quick_pick = "quick_a"
+		elif r < 0.78 - aggr * 0.15:
+			quick_pick = "quick_b"
+		elif r < 0.93 - aggr * 0.08:
+			quick_pick = "quick_c"
+		else:
+			quick_pick = "quick_d"
+	for a in team.players:
+		if a.role == "MB" and team.is_front(a) and a.plan.is_empty() and not a.airborne:
+			var c: Vector2 = LANES[quick_pick]["approach"]
+			a.set_target(W(c.x, c.y), 1.0)
+
+## Which set calls have a hitter in this rotation.
+func calls_available() -> Dictionary:
+	var out := {}
+	for a in team.players:
+		var ln: Variant = hitter_lane(a)
+		if ln == null:
+			continue
+		var nm: String = (ln as Dictionary)["name"]
+		if nm.begins_with("quick"):
+			for q in ["quick_a", "quick_b", "quick_c", "quick_d"]:
+				out[q] = true
+		else:
+			out[call_of(nm)] = true
+	return out
 
 ## Setter's options: Array of {hitter, lane, score}.
 func set_options(pass_quality: float, setter_point: Vector3) -> Array:
@@ -269,14 +326,14 @@ func set_options(pass_quality: float, setter_point: Vector3) -> Array:
 		if ln == null:
 			continue
 		var lane: Dictionary = ln
-		if lane["name"] == "quick" and (pass_quality < 0.55 or dist_off > 1.6):
+		if lane.get("quick", false) and (pass_quality < 0.55 or dist_off > 1.6):
 			continue
-		if (lane["name"] == "pipe" or lane["name"] == "d") and (pass_quality < 0.45 or dist_off > 2.2):
+		if lane.get("back", false) and (pass_quality < 0.45 or dist_off > 2.2):
 			continue
 		var sc: float = a.data.n("atk") * 1.0 + rng.randf() * 0.5
 		if lane["name"] == "left":
 			sc += 0.25
-		if lane["name"] == "quick":
+		if lane.get("quick", false):
 			sc += 0.1 + (0.3 if a.data.has_skill("quick") else 0.0)
 		if lane["name"] == "right":
 			sc += 0.1

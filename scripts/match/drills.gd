@@ -4,7 +4,7 @@ extends Node
 
 const INFO := {
 	"receive": {"name": "接發球", "reps": 8, "desc": "對手發球過來，看準光圈縮到最小時按「擊球」把球傳到舉球員頭上。"},
-	"set": {"name": "舉球", "reps": 8, "desc": "你是舉球員。球傳過來時，按住方向選擇攻擊手（←左側 ↑快攻 →右側 ↓後排）並在時機點按「擊球」。"},
+	"set": {"name": "舉球", "reps": 8, "desc": "你是舉球員。球傳過來時，先「滑動」（電腦用方向鍵）選擇要舉的位置，再在光圈縮到最小時按舉球（擊球）鍵。每一球上方會告訴你要舉哪裡。\n大砲＝左側高球　A快＝舉球員正前方的近體快　B快＝往前 2 公尺的短平快　C快＝舉球員背後的背快　D快＝更遠的背溜　背舉＝往後舉給右側　後排＝舉給後排球員跳起攻擊"},
 	"spike": {"name": "扣球", "reps": 8, "desc": "舉球後按「跳躍」起跳（看藍色光圈），在空中按「擊球」扣殺。按方向決定落點：左右＝直線/斜線，上＝深球，下＝短球。"},
 	"block": {"name": "攔網", "reps": 8, "desc": "對手舉球後，左右微調站位，在對方擊球的瞬間按「跳躍」起跳攔網。"},
 	"dig": {"name": "防守", "reps": 8, "desc": "對手強力扣殺！看準光圈在球到達前按「擊球」把球救起來。"},
@@ -26,6 +26,10 @@ var panel: Control
 var started := false
 var last_q := -1.0
 var log_lines: Array = []
+var set_targets: Array = []
+var set_target := ""
+const SET_SEQ_TUTORIAL := ["left", "quick_a", "quick_b", "quick_c", "quick_d", "right", "pipe"]
+const SET_SEQ_TRAINING := ["left", "quick_a", "quick_b", "right", "quick_c", "pipe", "quick_d", "*"]
 
 func begin(s: Node) -> void:
 	screen = s
@@ -41,6 +45,11 @@ func begin(s: Node) -> void:
 func _start_step(k: String) -> void:
 	kind = k
 	reps = 3 if not steps.is_empty() else int(INFO[k]["reps"])
+	set_targets = []
+	set_target = ""
+	if k == "set":
+		set_targets = (SET_SEQ_TUTORIAL if not steps.is_empty() else SET_SEQ_TRAINING).duplicate()
+		reps = set_targets.size()
 	rep = 0
 	score = 0
 	started = false
@@ -95,6 +104,10 @@ func _show_intro() -> void:
 	panel = dim
 
 func _controls() -> String:
+	if kind == "set":
+		if Game.is_touch:
+			return "手機：在畫面左半邊往要舉的方向滑動（上＝A快、左上＝B快、左＝大砲、右上＝C快、右＝背舉、右下＝D快、下＝後排），畫面會顯示選到的位置；再按橘色「舉球」鍵。"
+		return "電腦：方向鍵選擇（↑A快 ↖B快 ←大砲 ↗C快 →背舉 ↘D快 ↓後排），會一直記住你選的位置；再按 J／空白鍵舉球。"
 	if Game.is_touch:
 		return "手機：左半邊拖曳＝方向，橘色按鈕＝擊球，藍色按鈕＝跳躍，「吊球」＝輕吊。"
 	return "電腦：J／空白鍵／滑鼠左鍵＝擊球，K／Shift／滑鼠右鍵＝跳躍，L＝吊球，WASD／方向鍵＝方向。"
@@ -110,13 +123,22 @@ func _next_rep() -> void:
 	match kind:
 		"receive", "serve":
 			m.drill_reset(0 if kind == "serve" else 1)
-		"set", "spike":
+		"set":
+			set_target = set_targets[(rep - 1) % set_targets.size()]
+			if set_target == "*":
+				set_target = SET_SEQ_TUTORIAL[randi() % SET_SEQ_TUTORIAL.size()]
+			_update_label()
+			screen._show_banner("請舉：" + TeamAI.LANES[set_target]["label"], "", 1.4, UIKit.CYAN)
+			m.drill_toss(0)
+		"spike":
 			m.drill_toss(0)
 		"block", "dig":
 			m.drill_toss(1)
 
 func _update_label() -> void:
 	screen.drill_lbl.text = "%s　第 %d/%d 球　得分 %d" % [INFO[kind]["name"], rep, reps, score]
+	if kind == "set" and set_target != "":
+		screen.drill_lbl.text += "　請舉：" + TeamAI.LANES[set_target]["label"]
 
 func _rep_result(points: int, text: String) -> void:
 	if rep_done:
@@ -156,7 +178,10 @@ func on_event(k: String, info: Dictionary) -> void:
 		"set":
 			if k == "set" and info["team"] == 0:
 				var q3: float = info["q"]
-				_rep_result(3 if q3 > 0.8 else (2 if q3 > 0.6 else (1 if q3 > 0.35 else 0)), "完美舉球" if q3 > 0.8 else ("不錯的舉球" if q3 > 0.6 else "舉球偏了"))
+				if set_target != "" and String(info.get("call", "")) != set_target:
+					_rep_result(0, "舉錯位置：要舉%s" % TeamAI.LANES[set_target]["short"])
+				else:
+					_rep_result(3 if q3 > 0.8 else (2 if q3 > 0.6 else (1 if q3 > 0.35 else 0)), ("完美舉球：" if q3 > 0.8 else ("不錯的舉球：" if q3 > 0.6 else "舉球偏了：")) + TeamAI.LANES[set_target if set_target != "" else "left"]["short"])
 			elif k == "point":
 				_rep_result(0, "沒有舉到球")
 		"spike":

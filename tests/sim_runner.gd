@@ -38,7 +38,18 @@ func run() -> void:
 			"points": pts, "sets_to_win": 2, "diffs": [db.difficulty(da), db.difficulty(db_)]})
 		if bot >= 0.0:
 			m.bot_sigma = bot
+		var cur_lane := [""]
 		m.game_event.connect(func(kind, info):
+			if kind == "set":
+				cur_lane[0] = info["lane"]
+				tb["lane %-8s sets" % info["lane"]] = int(tb.get("lane %-8s sets" % info["lane"], 0)) + 1
+			if kind == "attack" and cur_lane[0] != "":
+				tb["lane %-8s hits" % cur_lane[0]] = int(tb.get("lane %-8s hits" % cur_lane[0], 0)) + 1
+			if kind == "point" and cur_lane[0] != "":
+				var outcome: String = "%s/%s" % [info.get("reason", "?"), info.get("credit", "?")]
+				tb["lane %-8s end %s" % [cur_lane[0], outcome]] = int(tb.get("lane %-8s end %s" % [cur_lane[0], outcome], 0)) + 1
+			if kind in ["point", "pass", "dig", "free"]:
+				cur_lane[0] = ""
 			if kind in ["missinfo", "assist", "timing", "msg", "noplan"]:
 				var who := ""
 				if info.has("player"):

@@ -13,6 +13,7 @@ const GOLD := Color("ffd23f")
 const GREEN := Color("4fd18b")
 const RED := Color("ff5d5d")
 const BLUE := Color("4da3ff")
+const CYAN := Color(0.25, 0.95, 1.0)
 
 static var font_med: Font
 static var font_black: Font

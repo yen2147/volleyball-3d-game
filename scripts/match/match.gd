@@ -59,7 +59,7 @@ var assist := 1
 var auto_move := true
 var inp := {"move": Vector2.ZERO, "a": false, "b": false, "tip": false}
 var hum := {"active": null, "press_a": -100.0, "press_b": -100.0, "dir": Vector2.ZERO, "tip": false,
-	"aim": Vector2(0.0, 6.0), "gauge": 0.0, "serve_stage": 0, "early": false}
+	"aim": Vector2(0.0, 6.0), "gauge": 0.0, "serve_stage": 0, "early": false, "set_pick": ""}
 var bot_human := false             # tests: drive the human side with a timing bot
 var drill: Dictionary = {}         # training drill hooks
 var drill_mode := false
@@ -272,6 +272,8 @@ func _new_rally(first_of_set := false) -> void:
 	rally_over = false
 	pending_reads.clear()
 	hum["serve_stage"] = 0
+	hum["set_pick"] = ""
+	hum.erase("set_dir")
 	hum["gauge"] = 0.0
 	hum["press_a"] = -100.0
 	hum["press_b"] = -100.0
@@ -716,13 +718,13 @@ func _timing_mod(dtp: float, a: Athlete, early := false) -> float:
 	if early:
 		k = "太早"
 		mod = -0.3
-	elif e < 0.06:
+	elif e < 0.08:
 		k = "完美"
 		mod = 0.22
-	elif e < 0.14:
+	elif e < 0.18:
 		k = "很好"
-		mod = 0.08
-	elif e < 0.26:
+		mod = 0.1
+	elif e < 0.32:
 		k = "偏早" if dtp < 0 else "偏晚"
 		mod = -0.1
 	else:
@@ -810,29 +812,59 @@ func _do_pass(t: MatchTeam, a: Athlete, typ: String, hd: float, tmod: float, div
 		receive_good = q > 0.3
 	game_event.emit(typ, {"player": a, "q": q, "team": t.idx})
 	set_plan[t.idx] = {}
+	if t.human and human_does("set"):
+		var hp: String = hum.get("set_pick", "")
+		t.ai.pre_pick(hp if hp.begins_with("quick") else "quick_a")
+	else:
+		t.ai.pre_pick()
 	replan()
 
 func _set_choice(t: MatchTeam, a: Athlete, q_pass: float) -> Dictionary:
 	var opts := t.ai.set_options(q_pass, ball.pos)
 	if opts.is_empty():
 		return {}
-	var human_ctl := t.human
-	if human_ctl:
-		var dir: Vector2 = hum.get("set_dir", hum["dir"])
-		var want := ""
-		if dir.length() > 0.4:
-			if absf(dir.x) > absf(dir.y):
-				want = "left" if dir.x < 0 else "right"
-			else:
-				want = "quick" if dir.y > 0 else "pipe"
+	if t.human:
+		var want: String = hum.get("set_pick", "")
+		if want == "":
+			var dir: Vector2 = hum.get("set_dir", hum["dir"])
+			want = set_call_from_dir(dir)
 		if want != "":
 			for o in opts:
-				if o["lane"]["name"] == want or (want == "pipe" and o["lane"]["name"] == "d"):
+				if TeamAI.call_of(o["lane"]["name"]) == want:
 					return o
+			# the call is not possible (bad pass / nobody there): fall back to the best option
+			var why := "傳球不到位" if t.ai.calls_available().has(want) else "這個輪轉沒有人"
+			game_event.emit("msg", {"text": "%s，無法舉%s" % [why, TeamAI.LANES[want]["short"]]})
+			return opts[0]
 	# AI pick: mostly best, sometimes second
 	if opts.size() > 1 and rng.randf() < 0.25:
 		return opts[1]
 	return opts[0]
+
+## 8-way direction (x right, y up = towards the net) → set call.
+static func set_call_from_dir(v: Vector2) -> String:
+	if v.length() < 0.45:
+		return ""
+	var ang := fposmod(rad_to_deg(atan2(v.y, v.x)), 360.0)
+	var sector := int(round(ang / 45.0)) % 8
+	return ["right", "quick_c", "quick_a", "quick_b", "left", "pipe", "pipe", "quick_d"][sector]
+
+## True while the ball is on its way to our setter and the player calls the set.
+func set_window() -> bool:
+	if human_idx < 0 or phase != "rally" or paused or not human_does("set"):
+		return false
+	if touch_team != human_idx or touch_count != 1 or not last_touch_type in ["pass", "dig"]:
+		return false
+	var st := teams[human_idx].setter()
+	return st.plan.get("type", "") == "set"
+
+func human_set_pick(c: String) -> void:
+	if c == "" or c == hum["set_pick"]:
+		return
+	hum["set_pick"] = c
+	if c.begins_with("quick"):
+		teams[human_idx].ai.pre_pick(c)
+	game_event.emit("set_call", {"call": c})
 
 func _do_set(t: MatchTeam, a: Athlete, hd: float, tmod: float) -> void:
 	var contact := ball.pos
@@ -878,22 +910,30 @@ func _do_set(t: MatchTeam, a: Athlete, hd: float, tmod: float) -> void:
 	tgt2.y = maxf(tgt2.y, 0.15)
 	var target := VB.court_to_world(t.s, tgt2.x, tgt2.y, ch)
 	var apex := ch + float(lane["apex"]) + (1.0 - q) * rng.randf_range(-0.2, 0.6)
-	if lane["name"] == "quick":
+	if lane.get("quick", false):
 		apex = maxf(apex, contact.y + 0.6)
+		# the middle is late (called late or far away): float the quick a little higher
+		var appr: Vector2 = lane["approach"]
+		var lag := Vector2(t.ai.lat(hitter.pos) - appr.x, t.ai.dep(hitter.pos) - appr.y).length()
+		if lag > 1.2:
+			apex += minf(lag - 1.2, 2.0) * 0.45
 	var v := VB.solve_apex(contact, target, apex)
 	ball.launch(contact, v)
 	a.start_action("set" if contact.y > 1.5 else "pass", 0.5)
 	_register_touch(a, "set")
 	t.stat_add(a, "sets")
 	set_plan[t.idx] = {"hitter": hitter, "lane": lane, "contact": target, "q": q}
-	game_event.emit("set", {"player": a, "hitter": hitter, "lane": lane["name"], "label": lane["label"], "q": q, "team": t.idx})
+	if t.human:
+		hum["set_pick"] = ""
+		hum.erase("set_dir")
+	game_event.emit("set", {"player": a, "hitter": hitter, "lane": lane["name"], "call": TeamAI.call_of(lane["name"]), "label": lane["label"], "q": q, "team": t.idx})
 	replan()
 	# coverage and the opponent's block read
 	var hp: Dictionary = hitter.plan
 	var t_contact: float = hp.get("t", time + 1.0)
 	var o := opp(t.idx)
 	var od := diff_of(o)
-	var quick: bool = lane["name"] == "quick"
+	var quick: bool = lane.get("quick", false)
 	var delay: float = float(od["react"]) * (1.5 - float(od["read"])) + (0.0 if quick else 0.1)
 	schedule(time + delay, func(): o.ai.read_attack(hitter, target, t_contact, quick))
 	schedule(time + 0.35, func(): if phase == "rally" and touch_team == t.idx: t.ai.coverage(hitter, target))
@@ -1404,6 +1444,9 @@ func drill_toss(team_idx: int) -> void:
 	for a in t.players:
 		var b := t.ai.specialist_base(a)
 		a.set_target(VB.court_to_world(t.s, b.x, b.y), 1.0)
+	# the setter starts near the target zone so the drill's player really is the setter
+	var st0 := t.setter()
+	st0.teleport(VB.court_to_world(t.s, TeamAI.SETTER_SPOT.x + 0.6, TeamAI.SETTER_SPOT.y + 1.6))
 	ball.hold(null)
 	ball.held_by = null
 	var from := VB.court_to_world(t.s, -1.0, 5.5, 1.0)
@@ -1417,6 +1460,7 @@ func drill_toss(team_idx: int) -> void:
 	last_toucher = null
 	rally_touches = 1
 	crosses = 0
+	t.ai.pre_pick("quick_a")
 	replan()
 	var setter := t.setter()
 	setter.set_target(VB.court_to_world(t.s, TeamAI.SETTER_SPOT.x, TeamAI.SETTER_SPOT.y + 0.2), 1.0)
@@ -1452,8 +1496,11 @@ func _human_step(dt: float) -> void:
 	if phase != "rally" or act == null:
 		return
 	var pl := act.plan
-	# manual movement
-	if not auto_move and not act.airborne:
+	var calling := set_window()
+	if calling and mv.length() > 0.5:
+		human_set_pick(set_call_from_dir(mv))
+	# manual movement (while calling a set the stick picks the set; the setter runs to the ball)
+	if not auto_move and not act.airborne and not calling:
 		if mv.length() > 0.15:
 			var dirw := Vector3(mv.x, 0, -mv.y) * t.s
 			act.set_target(act.ground_pos() + dirw * 1.2, clampf(mv.length(), 0.3, 1.0))
