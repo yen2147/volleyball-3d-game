@@ -47,4 +47,5 @@ node tests/web/smoke.mjs http://localhost:8060/ /tmp/out iphone   # 瀏覽器煙
 ## 授權與素材
 
 程式、3D 模型（程序生成）、立繪（tools/portrait 以程式繪製的 SVG，resvg 轉檔）、貼圖、音效與音樂皆為本專案原創或程式生成。
+曙光隊 8 位球員的立繪（assets/portraits/custom）由開源模型 Animagine XL 4.0（CreativeML Open RAIL++-M，可商用）在本機生成，候選原圖在 `portraits-ai` 分支。
 字型為 Noto Sans TC（SIL Open Font License 1.1），見 `assets/fonts/OFL.txt`。
