@@ -41,6 +41,7 @@ func _setup_input() -> void:
 		"act_a": [KEY_J, KEY_SPACE],
 		"act_b": [KEY_K, KEY_SHIFT],
 		"act_tip": [KEY_L],
+		"act_special": [KEY_I, KEY_U],
 		"pause": [KEY_ESCAPE, KEY_P],
 	}
 	for action in map:
@@ -50,7 +51,7 @@ func _setup_input() -> void:
 			var ev := InputEventKey.new()
 			ev.physical_keycode = k
 			InputMap.action_add_event(action, ev)
-	var joy := {"act_a": JOY_BUTTON_A, "act_b": JOY_BUTTON_B, "act_tip": JOY_BUTTON_X, "pause": JOY_BUTTON_START}
+	var joy := {"act_a": JOY_BUTTON_A, "act_b": JOY_BUTTON_B, "act_tip": JOY_BUTTON_X, "act_special": JOY_BUTTON_Y, "pause": JOY_BUTTON_START}
 	for action in joy:
 		var jb := InputEventJoypadButton.new()
 		jb.button_index = joy[action]

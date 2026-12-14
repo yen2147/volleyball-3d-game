@@ -90,6 +90,29 @@ func _ready() -> void:
 	Game.current.quit_requested.emit()
 	await _wait(0.4)
 	check(_at("training_screen.gd"), "leaving drill returns to training (at %s)" % _where())
+	# 球員養成: training with coins gives XP, the special move levels up with skill points
+	Save.data["coins"] = 2000
+	Game.goto("res://scripts/ui/screens/growth_screen.gd")
+	await _wait(0.4)
+	var gp: PlayerData = Save.my_team.players[0]
+	var lv0 := gp.level
+	Game.current.call("_train", {"name": "集訓", "xp": 600, "cost": 520})
+	check(gp.level > lv0 and Save.coins() == 1480, "集訓 spends coins and levels the player up")
+	Game.current.call("_set_tab", 2)
+	await _wait(0.1)
+	var up := _find_prefix(Game.current, "升級（技能點")
+	check(up != null and not (up as Button).disabled, "special upgrade available after levelling")
+	if up:
+		up.emit_signal("pressed")
+	await _wait(0.1)
+	check(gp.sp_lv == 2, "special move levelled to 2")
+	Game.current.call("_set_tab", 3)
+	await _wait(0.1)
+	var un := _find_prefix(Game.current, "解鎖（400")
+	if un:
+		un.emit_signal("pressed")
+	await _wait(0.1)
+	check(int((Save.data["combos"] as Dictionary).get("s_mb", 0)) == 1, "combo unlocked with coins")
 	print("UI FLOW TESTS: %d passed, %d failed" % [passed, failed])
 	get_tree().quit(1 if failed > 0 else 0)
 

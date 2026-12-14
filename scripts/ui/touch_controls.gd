@@ -11,10 +11,12 @@ var move := Vector2.ZERO
 var a_just := false
 var b_just := false
 var tip_just := false
+var sp_just := false
+var sp_state := ""          # "" hidden, "ready" (熱血滿), "armed"
 var pause_just := false
 var held := {}            # touch index -> button name
 var flash := {}           # button -> time
-var labels := {"a": "擊球", "b": "跳躍", "tip": "吊球"}
+var labels := {"a": "擊球", "b": "跳躍", "tip": "吊球", "sp": "必殺"}
 var enabled := true
 var safe := Rect2()
 var hint_a := ""
@@ -34,6 +36,7 @@ func _btn_layout() -> Dictionary:
 		"a": {"c": Vector2(right - 95.0, bottom - 105.0), "r": 92.0},
 		"b": {"c": Vector2(right - 285.0, bottom - 55.0), "r": 70.0},
 		"tip": {"c": Vector2(right - 70.0, bottom - 300.0), "r": 52.0},
+		"sp": {"c": Vector2(right - 255.0, bottom - 235.0), "r": 54.0},
 		"pause": {"c": Vector2(r.size.x - safe.position.x - 60.0, 56.0), "r": 40.0},
 	}
 
@@ -55,6 +58,8 @@ func _input(ev: InputEvent) -> void:
 						b_just = true
 					"tip":
 						tip_just = true
+					"sp":
+						sp_just = true
 					"pause":
 						pause_just = true
 				get_viewport().set_input_as_handled()
@@ -86,16 +91,19 @@ func _input(ev: InputEvent) -> void:
 func _hit_button(p: Vector2) -> String:
 	var lay := _btn_layout()
 	for k in lay:
+		if k == "sp" and sp_state == "":
+			continue
 		var b: Dictionary = lay[k]
 		if p.distance_to(b["c"]) <= float(b["r"]) * 1.25:
 			return k
 	return ""
 
 func consume() -> Dictionary:
-	var out := {"move": move, "a": a_just, "b": b_just, "tip": tip_just, "pause": pause_just}
+	var out := {"move": move, "a": a_just, "b": b_just, "tip": tip_just, "sp": sp_just, "pause": pause_just}
 	a_just = false
 	b_just = false
 	tip_just = false
+	sp_just = false
 	pause_just = false
 	return out
 
@@ -113,6 +121,8 @@ func _draw() -> void:
 	var now := Time.get_ticks_msec()
 	var font := UIKit.font_black
 	for k in lay:
+		if k == "sp" and sp_state == "":
+			continue
 		var b: Dictionary = lay[k]
 		var c: Vector2 = b["c"]
 		var r: float = b["r"]
@@ -125,6 +135,10 @@ func _draw() -> void:
 		elif k == "b":
 			base = Color(UIKit.BLUE, 0.38 if not pressed else 0.8)
 			ring = UIKit.BLUE.lightened(0.3)
+		elif k == "sp":
+			var pulse := 0.5 + 0.5 * sin(now * 0.012)
+			base = Color(UIKit.GOLD, 0.45 + 0.35 * pulse) if sp_state == "ready" else Color(1.0, 0.35, 0.2, 0.75)
+			ring = Color.WHITE
 		elif pressed:
 			base = Color(1, 1, 1, 0.5)
 		draw_circle(c, r, base)
@@ -138,6 +152,8 @@ func _draw() -> void:
 			txt = hint_a
 		if k == "b" and hint_b != "":
 			txt = hint_b
+		if k == "sp" and sp_state == "armed":
+			txt = "蓄勢"
 		var fs := 34 if k == "a" else (28 if k == "b" else 24)
 		var sz := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_CENTER, -1, fs)
 		draw_string(font, c + Vector2(-sz.x / 2.0, fs * 0.36), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)

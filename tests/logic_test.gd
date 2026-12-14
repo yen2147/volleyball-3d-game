@@ -22,6 +22,7 @@ func _ready() -> void:
 	_test_ball_physics()
 	await _test_set_calls()
 	await _test_free_play()
+	await _test_specials()
 	print("LOGIC TESTS: %d passed, %d failed" % [passed, failed])
 	get_tree().quit(1 if failed > 0 else 0)
 
@@ -264,3 +265,51 @@ func _test_free_play() -> void:
 	check(dived[0] and g["touch_by"] == oh, "dive reaches the ball and plays it")
 	m.queue_free()
 	await get_tree().process_frame
+
+func _test_specials() -> void:
+	# points fill 熱血; a full gauge can be armed once
+	var m := _new_match()
+	m.human_idx = 0
+	m.teams[0].human = true
+	for i in 8:
+		_award(m, 0)
+	check(m.spirit_ready(0), "winning points fills the spirit gauge (%.0f)" % m.spirit[0])
+	m.human_arm()
+	check(m.armed[0] and not m.spirit_ready(0), "arming uses the full gauge")
+	m.queue_free()
+	await get_tree().process_frame
+	# setter + middle combo fires on the set and the attack is unblockable
+	for setup_combo in [true, false]:
+		var m2 := _toss_match(-1)
+		m2.drill_mode = false
+		m2.spirit_on = true
+		m2.spirit[0] = m2.SPIRIT_MAX
+		m2.armed[0] = true
+		m2.human_types = ["set"]
+		if setup_combo:
+			m2.combos[0] = {"s_mb": 1}
+		var seen := {"special": "", "attack": false, "block": false}
+		m2.game_event.connect(func(k, info):
+			if k == "special" and seen["special"] == "":
+				seen["special"] = info["id"]
+			if k == "attack" and info["team"] == 0:
+				seen["attack"] = true
+			if k == "block":
+				seen["block"] = true)
+		for i in 700:
+			if m2.set_window():
+				m2.human_set_pick("quick_a")
+			var st: Athlete = m2.teams[0].setter()
+			var pl: Dictionary = st.plan
+			if pl.get("type", "") == "set" and m2.time > float(pl["t"]) - 0.05 and not pl.has("press"):
+				m2.inp["a"] = true
+			m2.step(VB.SIM_DT)
+			if seen["attack"]:
+				break
+		if setup_combo:
+			check(seen["special"] == "s_mb", "setter-middle combo triggers (%s)" % seen["special"])
+		else:
+			check(seen["special"] == "god_set", "god set when no combo is unlocked (%s)" % seen["special"])
+		check(seen["attack"] and not m2.armed[0] and m2.block_done, "special attack happens, gauge used, no block (%s %s %s)" % [seen["attack"], m2.armed[0], m2.block_done])
+		m2.queue_free()
+		await get_tree().process_frame

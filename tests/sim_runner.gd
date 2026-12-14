@@ -40,7 +40,16 @@ func run() -> void:
 		if bot >= 0.0:
 			m.bot_sigma = bot
 		var cur_lane := [""]
+		var cur_sp := [""]
 		m.game_event.connect(func(kind, info):
+			if kind == "special":
+				cur_sp[0] = "special %s %s" % ["H" if int(info["team"]) == 0 else "A", info["name"]]
+				tb[cur_sp[0]] = int(tb.get(cur_sp[0], 0)) + 1
+			if kind == "point" and cur_sp[0] != "":
+				var won: bool = (str(cur_sp[0]).contains(" H ") and int(info["winner"]) == 0) or (str(cur_sp[0]).contains(" A ") and int(info["winner"]) == 1)
+				if won:
+					tb[cur_sp[0] + " → 得分"] = int(tb.get(cur_sp[0] + " → 得分", 0)) + 1
+				cur_sp[0] = ""
 			if kind == "set":
 				cur_lane[0] = info["lane"]
 				tb["lane %-8s sets" % info["lane"]] = int(tb.get("lane %-8s sets" % info["lane"], 0)) + 1

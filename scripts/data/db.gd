@@ -17,6 +17,26 @@ const SKILLS := {
 	"hawk_eye": {"name": "鷹眼", "desc": "攻擊落點更準，更會找空檔", "role": ["OH", "OPP", "MB", "S"]},
 }
 
+## 必殺技: each player has a signature attack special (by role) plus the four shared ones.
+## Effects scale with the player's special level (1..5).
+const SPECIALS := {
+	"meteor": {"name": "流星重砲", "kind": "attack", "color": "ff7a1a", "desc": "全力一擊：球速大增、落點精準，攔網幾乎攔不住"},
+	"thunder": {"name": "雷鳴重扣", "kind": "attack", "color": "b070ff", "desc": "帶電的重扣：就算被接到，對手的一傳也會大亂"},
+	"shadow": {"name": "瞬影快攻", "kind": "attack", "color": "40e0ff", "desc": "快到看不見：對手的攔網完全跟不上"},
+	"phantom": {"name": "幻影二次球", "kind": "attack", "color": "ffd23a", "desc": "舉球員二次球化為幻影：對手反應變慢，吊到空檔（按吊球）"},
+	"god_set": {"name": "神之舉球", "kind": "set", "color": "ffe680", "desc": "完美舉球並騙開攔網，攻手面前沒有人攔"},
+	"guard": {"name": "絕對守備", "kind": "dig", "color": "6ad0ff", "desc": "任何球都接成完美的一傳"},
+	"comet": {"name": "彗星發球", "kind": "serve", "color": "ff5a8a", "desc": "高速旋轉發球，對手很難接好"},
+	"sky_wall": {"name": "天空之牆", "kind": "block", "color": "9aff8a", "desc": "跳起的那一刻化為高牆，攔死機率大增"},
+}
+
+## 組合技: setter + hitter pairs, unlocked and levelled with coins in 球員養成.
+const COMBOS := {
+	"s_mb": {"name": "雷光閃擊", "roles": ["S", "MB"], "color": "40e0ff", "cost": 400, "desc": "舉球員與攔中同步起跳的極速快攻，無法攔網"},
+	"s_oh": {"name": "天墜流星", "roles": ["S", "OH"], "color": "ff7a1a", "desc": "拉高的完美長舉，主攻從天而降全力重砲", "cost": 600},
+	"s_opp": {"name": "雙翼轟雷", "roles": ["S", "OPP"], "color": "b070ff", "desc": "舉球員背傳給副攻，雙翼展開的雷霆一擊", "cost": 600},
+}
+
 const DIFFICULTY := [
 	{"name": "新手", "react": 0.40, "err": 2.2, "skill": 0.62, "read": 0.32, "aggr": 0.32, "desc": "對手常失誤，適合剛上手"},
 	{"name": "業餘", "react": 0.28, "err": 1.55, "skill": 0.80, "read": 0.52, "aggr": 0.55, "desc": "均衡的對手，會打出有威脅的攻擊"},
@@ -150,6 +170,7 @@ func make_player(rng: RandomNumberGenerator, role: String, base: int, style := "
 	p.hair = rng.randi() % 4
 	p.hair_color = rng.randi() % 4
 	p.level = 1 + int(maxf(0.0, base - 40) / 4.0)
+	p.sp_pts = p.level - 1
 	if base >= 62:
 		var pool := []
 		for sk in SKILLS:

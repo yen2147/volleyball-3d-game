@@ -20,6 +20,8 @@ var skin := 0              # visual variation
 var hair := 0
 var hair_color := 0
 var price := 0
+var sp_lv := 1             # 必殺技等級 1..5
+var sp_pts := 0            # 技能點（每升一級 +1）
 
 func stat(key: String) -> float:
 	return float(stats.get(key, 50))
@@ -52,6 +54,10 @@ func jump_height() -> float:
 func run_speed() -> float:
 	return 4.3 + n("spd") * 2.0
 
+## Signature special move of this player (see DB.SPECIALS).
+func special_id() -> String:
+	return {"S": "phantom", "OH": "meteor", "MB": "shadow", "OPP": "thunder"}[role]
+
 func xp_to_next() -> int:
 	return 60 + level * 40
 
@@ -63,6 +69,7 @@ func add_xp(amount: int) -> int:
 		xp -= xp_to_next()
 		level += 1
 		ups += 1
+		sp_pts += 1
 		_level_up_growth()
 	return ups
 
@@ -76,7 +83,7 @@ func _level_up_growth() -> void:
 func to_dict() -> Dictionary:
 	return {"id": id, "name": name, "number": number, "role": role, "height": height,
 		"stats": stats.duplicate(), "skills": skills.duplicate(), "level": level, "xp": xp,
-		"skin": skin, "hair": hair, "hair_color": hair_color, "price": price}
+		"skin": skin, "hair": hair, "hair_color": hair_color, "price": price, "sp_lv": sp_lv, "sp_pts": sp_pts}
 
 static func from_dict(d: Dictionary) -> PlayerData:
 	var p := PlayerData.new()
@@ -98,6 +105,8 @@ static func from_dict(d: Dictionary) -> PlayerData:
 	p.hair = int(d.get("hair", 0))
 	p.hair_color = int(d.get("hair_color", 0))
 	p.price = int(d.get("price", 0))
+	p.sp_lv = clampi(int(d.get("sp_lv", 1)), 1, 5)
+	p.sp_pts = int(d.get("sp_pts", maxi(0, p.level - 1)))
 	return p
 
 func clone() -> PlayerData:

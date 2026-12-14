@@ -36,6 +36,8 @@ var is_touch := false
 var paused := false
 var finished_flag := false
 var hitstop := 0.0
+var slowmo := 0.0
+var base_speed := -1.0
 var drill_ctl: Node = null
 var hide_hud_score := false
 
@@ -53,6 +55,11 @@ func _ready() -> void:
 	cfg["speed"] = float(Save.setting("speed"))
 	cfg["assist"] = int(Save.setting("assist"))
 	cfg["auto_move"] = bool(Save.setting("auto_move"))
+	var hi := int(cfg.get("human", 0))
+	if hi >= 0 and not cfg.has("combos"):
+		var htd: TeamData = cfg["home"] if hi == 0 else cfg["away"]
+		if htd.id == "dawn":
+			cfg["combos"] = Save.data.get("combos", {})
 	match_node.setup(cfg)
 	world.add_child(match_node)
 	match_node.game_event.connect(_on_event)
@@ -329,6 +336,8 @@ func _process(delta: float) -> void:
 		a = t["a"]
 		b = t["b"]
 		tip = t["tip"]
+		if t["sp"]:
+			match_node.human_arm()
 		if t["pause"]:
 			toggle_pause()
 	var kb := Input.get_vector("move_left", "move_right", "move_down", "move_up")
@@ -340,10 +349,20 @@ func _process(delta: float) -> void:
 		b = true
 	if Input.is_action_just_pressed("act_tip"):
 		tip = true
+	if Input.is_action_just_pressed("act_special") and not paused:
+		match_node.human_arm()
 	if Input.is_action_just_pressed("pause"):
 		toggle_pause()
 	if not paused:
 		match_node.feed_input(mv, a, b, tip)
+	# slow motion for special moves
+	if base_speed < 0.0:
+		base_speed = match_node.speed
+	if slowmo > 0.0:
+		slowmo -= delta
+		match_node.speed = base_speed * (0.3 if slowmo > 0.0 else 1.0)
+	var hi := match_node.human_idx
+	touch.sp_state = "" if hi < 0 else ("armed" if match_node.armed[hi] else ("ready" if match_node.spirit_ready(hi) else ""))
 	# hit-stop for big moments
 	if hitstop > 0.0:
 		hitstop -= delta
@@ -407,7 +426,11 @@ func _update_markers() -> void:
 	for t in m.teams:
 		for a in t.players:
 			var on := t.human and a == _human_active()
-			a.set_ring(on, Color(1.0, 0.86, 0.2))
+			if a.aura_t > 0.0:
+				a.aura_t -= get_process_delta_time()
+				a.set_ring(true, a.aura_col)
+			else:
+				a.set_ring(on, Color(1.0, 0.86, 0.2))
 
 func _update_hints() -> void:
 	var m := match_node
@@ -525,6 +548,7 @@ func _draw_set_menu() -> void:
 
 func _draw_overlay() -> void:
 	var m := match_node
+	_draw_spirit()
 	if m.human_idx < 0:
 		return
 	var a := _human_active()
@@ -593,6 +617,36 @@ func _draw_aim_preview(a: Athlete) -> void:
 	overlay.draw_arc(sp, 22.0, 0, TAU, 24, AIM_COLOR, 4.0, true)
 	overlay.draw_line(sp + Vector2(-14, 0), sp + Vector2(14, 0), AIM_COLOR, 3.0)
 	overlay.draw_line(sp + Vector2(0, -14), sp + Vector2(0, 14), AIM_COLOR, 3.0)
+
+## 熱血 gauges under the score bug (home left, away right).
+func _draw_spirit() -> void:
+	var m := match_node
+	if not m.spirit_on or m.drill_mode or hide_hud_score:
+		return
+	var vp := overlay.get_rect().size
+	var font := UIKit.font_black
+	var now := Time.get_ticks_msec()
+	for i in 2:
+		var w := 250.0
+		var x0 := vp.x / 2.0 - 20.0 - w if i == 0 else vp.x / 2.0 + 20.0
+		var r := Rect2(x0, 106.0, w, 12.0)
+		overlay.draw_rect(r.grow(3), Color(0, 0, 0, 0.55))
+		var f: float = float(m.spirit[i]) / m.SPIRIT_MAX
+		var col: Color = m.teams[i].data.color1
+		if f >= 1.0:
+			col = UIKit.GOLD.lerp(Color.WHITE, 0.5 + 0.5 * sin(now * 0.012))
+		var fill := Rect2(r.position.x + (r.size.x * (1.0 - f) if i == 0 else 0.0), r.position.y, r.size.x * f, r.size.y)
+		overlay.draw_rect(fill, col)
+		var txt := "熱血"
+		if m.armed[i]:
+			txt = "必殺準備！"
+		elif f >= 1.0:
+			txt = "熱血 MAX" + ("（I／必殺鍵）" if i == m.human_idx and not is_touch else "")
+		var fs := 18
+		var sz := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
+		var tx := r.position.x + (r.size.x - sz.x if i == 0 else 0.0)
+		overlay.draw_string_outline(font, Vector2(tx, r.end.y + 22.0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 6, Color(0, 0, 0, 0.8))
+		overlay.draw_string(font, Vector2(tx, r.end.y + 22.0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, UIKit.GOLD if f >= 1.0 else UIKit.INK)
 
 func _show_banner(t: String, sub := "", dur := 1.6, col := UIKit.INK) -> void:
 	banner.text = t
@@ -677,6 +731,30 @@ func _on_event(kind: String, info: Dictionary) -> void:
 			Sfx.play("bump", 0.7)
 		"jump":
 			Sfx.play("jump", 0.5)
+		"special":
+			var col: Color = info["color"]
+			var pa: Athlete = info["player"]
+			var who := "#%d %s" % [pa.data.number, pa.data.name]
+			if info.get("combo", false):
+				var st: Athlete = info["setter"]
+				who = "組合技　#%d %s × #%d %s" % [st.data.number, st.data.name, pa.data.number, pa.data.name]
+				st.aura_t = 2.0
+				st.aura_col = col
+			_show_banner(str(info["name"]), who + ("　Lv.%d" % int(info["lv"])), 1.8, col)
+			pa.aura_t = 2.0
+			pa.aura_col = col
+			m.ball.set_fx(col, 2.2)
+			slowmo = 0.55
+			cam.shake(0.35)
+			Sfx.play("levelup", 0.9)
+			arena.cheer(0.8)
+		"armed":
+			if int(info["team"]) == m.human_idx:
+				_show_sub("熱血全開！下一個動作發動必殺技")
+				Sfx.play("achieve", 0.7)
+		"spirit_full":
+			if int(info["team"]) == m.human_idx:
+				_show_sub("熱血已滿！按 " + ("「必殺」鍵" if is_touch else "I") + " 發動必殺技")
 		"dive":
 			Sfx.play("jump", 0.4)
 		"timing":

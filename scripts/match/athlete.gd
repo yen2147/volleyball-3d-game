@@ -22,6 +22,8 @@ var vy := 0.0
 var air_vel := Vector3.ZERO
 var jump_h := 0.0                # height of the current jump
 var jump_t0 := 0.0
+var aura_t := 0.0                # special-move aura (visual)
+var aura_col := Color.WHITE
 var stun := 0.0                  # cannot move (landing / dive recovery)
 var target := Vector3.ZERO
 var urgency := 1.0               # 0.6 walk .. 1 run
@@ -455,7 +457,7 @@ func _pose() -> Dictionary:
 			p["hip_r"] = Vector3(-20, 0, 8)
 			p["kn_l"] = Vector3(-15, 0, 0)
 			p["kn_r"] = Vector3(-30, 0, 0)
-			p["crouch"] = 0.55 if t < 0.9 else lerpf(0.55, 0.1, clampf((t - 0.9) / 0.4, 0, 1))
+			p["crouch"] = 0.04 if t < 0.9 else lerpf(0.04, 0.1, clampf((t - 0.9) / 0.4, 0, 1))
 		"celebrate":
 			var w := sin(t * 10.0)
 			p["sh_l"] = Vector3(170, 0, -30 + w * 10)
@@ -513,6 +515,12 @@ func _pose() -> Dictionary:
 		p["sh_r"] = Vector3(140, 0, 15)
 	return p
 
+## Pelvis-to-sole height of one leg for the current joint angles.
+func _leg_depth(side: String) -> float:
+	var h: float = _cur["hip_" + side].x
+	var k: float = _cur["kn_" + side].x
+	return 0.05 + 0.45 * cos(deg_to_rad(h)) + 0.51 * cos(deg_to_rad(h + k))
+
 func _animate(delta: float) -> void:
 	var p := _pose()
 	var k := clampf(delta * (22.0 if action != "" else 12.0), 0.0, 1.0)
@@ -529,10 +537,15 @@ func _animate(delta: float) -> void:
 	_crouch = lerpf(_crouch, p["crouch"], k)
 	_pitch = lerpf(_pitch, p["pitch"], k)
 	var pel: Node3D = _j["pelvis"]
-	pel.position.y = 0.98 - _crouch * 0.9
+	var pel_y := 0.98 - _crouch * 0.9
+	if absf(_pitch) < 5.0:
+		# never push the feet through the floor: the deeper the crouch, the more the knees must bend
+		pel_y = maxf(pel_y, maxf(_leg_depth("l"), _leg_depth("r")) - 0.063)
+	pel.position.y = pel_y
 	_root.rotation.x = deg_to_rad(_pitch)
-	if _pitch < -20.0:
-		_root.position.y = pos.y - 0.45 * absf(_pitch) / 72.0
+	# lying down: the body pivots on the feet, so lift it a little to keep the chest on top of the floor
+	if _pitch < -5.0:
+		_root.position.y = pos.y + 0.12 * absf(_pitch) / 72.0
 	# torso lean: positive values in pose mean upright/back; negative leans forward
 	var tor: Node3D = _j["torso"]
 	tor.rotation.x = deg_to_rad(_cur["torso"].x)

@@ -66,6 +66,15 @@ var drill: Dictionary = {}         # training drill hooks
 var drill_mode := false
 var human_types: Array = []        # touch types the human controls (empty = all)
 
+# 熱血值 / 必殺技 / 組合技
+const SPIRIT_MAX := 100.0
+var spirit := [0.0, 0.0]
+var armed := [false, false]
+var combos: Array = [{}, {}]       # combo id -> level, per team
+var spirit_on := true
+var serve_sp := ""                 # special used on this rally's serve
+var phantom := {"team": -1, "until": -1.0}
+
 func setup(c: Dictionary) -> void:
 	cfg = c
 	rng.seed = int(c.get("seed", Time.get_ticks_usec()))
@@ -103,6 +112,14 @@ func setup(c: Dictionary) -> void:
 		human_player = teams[human_idx].players[slot]
 	serving = int(c.get("first_serve", rng.randi() % 2))
 	first_server = serving
+	spirit_on = bool(c.get("spirit", true))
+	var s0 := float(c.get("spirit_start", 0.0))
+	spirit = [s0, s0]
+	for i in 2:
+		if teams[i].human:
+			combos[i] = (c.get("combos", {}) as Dictionary).duplicate()
+		elif teams[i].data.tier >= 3:
+			combos[i] = {"s_mb": 1, "s_oh": 1, "s_opp": 1}
 
 func _spawn_team(i: int, d: TeamData, side: int, is_human: bool) -> MatchTeam:
 	var t := MatchTeam.new()
@@ -279,6 +296,11 @@ func _new_rally(first_of_set := false) -> void:
 	hum["set_pick"] = ""
 	hum.erase("set_dir")
 	hum["claim"] = -1
+	serve_sp = ""
+	phantom = {"team": -1, "until": -1.0}
+	for t in teams:
+		if not t.human and spirit_ready(t.idx) and rng.randf() < 0.25 + 0.5 * float(diff_of(t)["aggr"]):
+			armed[t.idx] = true
 	hum["gauge"] = 0.0
 	hum["press_a"] = -100.0
 	hum["press_b"] = -100.0
@@ -370,6 +392,13 @@ func _serve_hit(srv: Athlete, power: float) -> void:
 	else:
 		spd = lerpf(15.0, 25.0, clampf(power, 0.0, 1.0)) * (0.9 + srv_n * 0.14) * (1.08 if srv.data.has_skill("jump_serve") else 1.0)
 		spin_amt = 48.0
+	var sp := _try_special(t, srv, "serve")
+	if not sp.is_empty():
+		spd *= 1.18 * float(sp["f"])
+		spin_amt = maxf(spin_amt, 30.0)
+		power = 0.8
+		target = serve_plan["target"]
+		serve_sp = "comet"
 	# overpowered serves fly long
 	if power > 0.9:
 		target += Vector3(0, 0, -t.s * (power - 0.9) * 22.0)
@@ -385,6 +414,8 @@ func _serve_hit(srv: Athlete, power: float) -> void:
 	var err: float = d["err"] * (1.15 - srv_n) * (1.25 if kind == "jump" else 1.0)
 	if t.human:
 		err = (1.15 - srv_n) * (0.5 + sweet * 3.0)
+	if serve_sp != "":
+		err *= 0.25
 	var yaw := rng.randfn(0.0, 0.028 * err)
 	var pitch := rng.randfn(0.0, 0.03 * err)
 	if power < 0.55:
@@ -457,6 +488,8 @@ func replan() -> void:
 func _plan_touch(r: MatchTeam, k: int, after_t: float) -> void:
 	var d := diff_of(r)
 	var rt: float = d["react"]
+	if int(phantom["team"]) == 1 - r.idx and time < float(phantom["until"]):
+		rt += 0.65
 	var types := ["pass", "set", "attack"]
 	var kind: String = types[k]
 	var incoming := last_touch_type
@@ -750,6 +783,8 @@ func _timing_mod(dtp: float, a: Athlete, early := false) -> float:
 		k = "太早" if dtp < 0 else "太晚"
 		mod = -0.3
 	game_event.emit("timing", {"label": k, "player": a})
+	if a.human:
+		spirit_add(a.team_idx, 5.0 if mod > 0.2 else (2.0 if mod > 0.0 else 0.0))
 	return mod
 
 func _miss(t: MatchTeam, a: Athlete, why: String) -> void:
@@ -802,6 +837,14 @@ func _do_pass(t: MatchTeam, a: Athlete, typ: String, hd: float, tmod: float, div
 		hard -= 0.15
 	elif last_touch_type == "serve":
 		hard *= 0.8
+		if serve_sp != "":
+			hard += 0.35
+	var inc_sp: String = last_attack.get("special", "") if last_touch_type in ["attack", "block"] and int(last_attack.get("team", -1)) != t.idx else ""
+	if inc_sp == "thunder":
+		hard += 0.5
+	elif inc_sp != "":
+		hard += 0.2
+	var guard := _try_special(t, a, "dig")
 	var skill := a.data.n("rcv") * _skill(t) + (0.06 if a.data.has_skill("guardian") else 0.0) + _clutch(t, a)
 	var q := 0.38 + skill * 0.6 - hard * 0.38 + _q_noise(t) + tmod
 	if dived:
@@ -810,6 +853,8 @@ func _do_pass(t: MatchTeam, a: Athlete, typ: String, hd: float, tmod: float, div
 		q -= (hd - 0.45) * 0.45
 	if typ == "dig":
 		q += 0.06
+	if not guard.is_empty():
+		q = 1.0
 	q = clampf(q, 0.0, 1.0)
 	var spot := Vector2(TeamAI.SETTER_SPOT.x, TeamAI.SETTER_SPOT.y + (0.9 if typ == "dig" else 0.0))
 	var apex := 4.3 + rng.randf_range(-0.3, 0.4) - (0.4 if typ == "dig" else 0.0)
@@ -859,6 +904,11 @@ func _set_choice(t: MatchTeam, a: Athlete, q_pass: float) -> Dictionary:
 			var why := "傳球不到位" if t.ai.calls_available().has(want) else "這個輪轉沒有人"
 			game_event.emit("msg", {"text": "%s，無法舉%s" % [why, TeamAI.LANES[want]["short"]]})
 			return opts[0]
+	# the player's athlete has 熱血 ready: the setter feeds them
+	if t.human and armed[t.idx] and human_player != null and human_player != a:
+		for o in opts:
+			if o["hitter"] == human_player:
+				return o
 	# AI pick: mostly best, sometimes second
 	if opts.size() > 1 and rng.randf() < 0.25:
 		return opts[1]
@@ -903,9 +953,11 @@ func _do_set(t: MatchTeam, a: Athlete, hd: float, tmod: float) -> void:
 		else:
 			want_dump = rng.randf() < 0.045 * float(diff_of(t)["aggr"]) + (0.03 if a.data.has_skill("magic_hands") else 0.0)
 	if want_dump:
+		_phantom_check(t, a)
 		_do_tip_over(t, a, contact, "dump")
 		return
 	if human_ctl and bool(hum["tip"]):
+		_phantom_check(t, a)
 		# second-ball attack from wherever the setter is: tip it over near the net or lob it deep
 		_do_human_over(t, a, contact)
 		return
@@ -916,6 +968,8 @@ func _do_set(t: MatchTeam, a: Athlete, hd: float, tmod: float) -> void:
 	var hitter: Athlete = choice["hitter"]
 	var lane: Dictionary = choice["lane"]
 	t.ai.remember_set(lane["name"])
+	var combo := _try_combo(t, a, hitter)
+	var god := {} if not combo.is_empty() else _try_special(t, a, "set")
 	var setter_skill: float = a.data.n("set") * _skill(t)
 	var q: float
 	if a.role == "S":
@@ -928,6 +982,8 @@ func _do_set(t: MatchTeam, a: Athlete, hd: float, tmod: float) -> void:
 	if contact.y < 1.5:
 		q -= 0.15
 	q += _q_noise(t) * 0.8 + tmod + _clutch(t, a)
+	if not combo.is_empty() or not god.is_empty():
+		q = 1.0
 	q = clampf(q, 0.0, 1.0)
 	var c2: Vector2 = lane["contact"]
 	var ch := hitter.reach_stand() + hitter.data.jump_height() - 0.08
@@ -949,7 +1005,7 @@ func _do_set(t: MatchTeam, a: Athlete, hd: float, tmod: float) -> void:
 	a.start_action("set" if contact.y > 1.5 else "pass", 0.5)
 	_register_touch(a, "set")
 	t.stat_add(a, "sets")
-	set_plan[t.idx] = {"hitter": hitter, "lane": lane, "contact": target, "q": q}
+	set_plan[t.idx] = {"hitter": hitter, "lane": lane, "contact": target, "q": q, "combo": combo, "god": not god.is_empty()}
 	if t.human:
 		hum["set_pick"] = ""
 		hum.erase("set_dir")
@@ -962,7 +1018,8 @@ func _do_set(t: MatchTeam, a: Athlete, hd: float, tmod: float) -> void:
 	var od := diff_of(o)
 	var quick: bool = lane.get("quick", false)
 	var delay: float = float(od["react"]) * (1.5 - float(od["read"])) + (0.0 if quick else 0.1)
-	schedule(time + delay, func(): o.ai.read_attack(hitter, target, t_contact, quick))
+	if combo.is_empty() and god.is_empty():
+		schedule(time + delay, func(): o.ai.read_attack(hitter, target, t_contact, quick))
 	schedule(time + 0.35, func(): if phase == "rally" and touch_team == t.idx: t.ai.coverage(hitter, target))
 
 func _do_free(t: MatchTeam, a: Athlete, tmod: float) -> void:
@@ -1108,6 +1165,13 @@ func _do_attack(t: MatchTeam, a: Athlete, tmod: float) -> void:
 		a.plan = {}
 		_do_tip_over_target(t, a, contact, target)
 		return
+	var sp_set: Dictionary = set_plan[t.idx]
+	var mine_set: bool = sp_set.get("hitter") == a
+	var combo: Dictionary = sp_set.get("combo", {}) if mine_set else {}
+	var god: bool = mine_set and bool(sp_set.get("god", false))
+	var sp := _try_special(t, a, "attack") if combo.is_empty() else {}
+	if not combo.is_empty() or not sp.is_empty():
+		tmod = maxf(tmod, 0.1)
 	var atk: float = a.data.n("atk") * _skill(t)
 	var acc := atk * 0.6 + 0.35 + (0.12 if a.data.has_skill("hawk_eye") else 0.0) + _clutch(t, a)
 	var power := (15.5 + atk * 9.5) * (0.72 + 0.28 * minf(hf, 1.0))
@@ -1121,6 +1185,20 @@ func _do_attack(t: MatchTeam, a: Athlete, tmod: float) -> void:
 	elif tmod < -0.05:
 		power *= 0.86
 		acc -= 0.12
+	var special_id := ""
+	if not combo.is_empty():
+		special_id = "combo"
+		power *= 1.3 * float(combo["f"])
+		acc += 0.45
+	elif not sp.is_empty():
+		special_id = sp["id"]
+		power *= {"meteor": 1.25, "thunder": 1.15, "shadow": 1.12}.get(special_id, 1.1) * float(sp["f"])
+		acc += 0.35
+	elif god:
+		power *= 1.08
+		acc += 0.1
+	if special_id != "":
+		kind = "spike"
 	var v := Vector3.ZERO
 	var spin := 0.0
 	if kind == "spike":
@@ -1145,10 +1223,11 @@ func _do_attack(t: MatchTeam, a: Athlete, tmod: float) -> void:
 	a.plan = {"hit_done": true}
 	a.start_action("swing", 0.5)
 	_register_touch(a, "attack")
-	last_attack = {"player": a, "team": t.idx, "crosses": crosses, "kind": kind, "speed": v.length(), "perfect": tmod > 0.05}
+	last_attack = {"player": a, "team": t.idx, "crosses": crosses, "kind": kind, "speed": v.length(), "perfect": tmod > 0.05, "special": special_id}
 	t.stat_add(a, "attacks")
 	block_armed_until = time + 1.0
-	block_done = false
+	# combos, the shadow quick and the god set leave the block behind
+	block_done = special_id in ["combo", "shadow"] or god
 	set_plan[t.idx] = {}
 	game_event.emit("attack", {"player": a, "team": t.idx, "kind": kind, "speed": v.length(), "perfect": tmod > 0.05})
 	replan()
@@ -1235,6 +1314,11 @@ func _resolve_block(d: MatchTeam, a: Athlete, dx: float, w: float) -> void:
 	var sp := ball.vel.length()
 	var pw := sp / 26.0
 	var p_stuff := clampf(solid * 0.92 - pw * 0.3 + 0.08, 0.04, 0.68)
+	if str(last_attack.get("special", "")) == "meteor":
+		p_stuff *= 0.2
+	var wall := _try_special(d, a, "block")
+	if not wall.is_empty():
+		p_stuff = maxf(p_stuff * 2.5, 0.6 + 0.05 * (float(wall["lv"]) - 1.0))
 	var p_tool := (0.42 if cover < 0.3 else 0.07) * (0.6 + att.data.n("atk") * 0.6)
 	var r := rng.randf()
 	var v := ball.vel
@@ -1435,6 +1519,8 @@ func _point(winner: int, reason: String, info: Dictionary) -> void:
 			a.start_action("sad", 1.6)
 		a.plan = {}
 	game_event.emit("point", rally)
+	spirit_add(winner, 14.0 + (8.0 if credit in ["block", "ace"] else 0.0))
+	spirit_add(1 - winner, 6.0)
 	if drill_mode:
 		return
 	score_changed.emit()
@@ -1609,6 +1695,91 @@ func _human_step(dt: float) -> void:
 			act.jump(0.5 + act.data.n("jmp") * 0.35)
 			act.start_action("block", 1.2)
 
+# ------------------------------------------------------------ 熱血 / 必殺技 ---
+
+func spirit_add(ti: int, amt: float) -> void:
+	if not spirit_on or drill_mode or amt <= 0.0:
+		return
+	var was: bool = spirit[ti] >= SPIRIT_MAX
+	spirit[ti] = clampf(spirit[ti] + amt, 0.0, SPIRIT_MAX)
+	if not was and spirit[ti] >= SPIRIT_MAX:
+		game_event.emit("spirit_full", {"team": ti})
+
+func spirit_ready(ti: int) -> bool:
+	return spirit_on and not drill_mode and spirit[ti] >= SPIRIT_MAX and not armed[ti]
+
+## The player triggers 熱血全開: the next action of their athlete becomes a special move.
+func human_arm() -> void:
+	if human_idx < 0 or not spirit_ready(human_idx) or phase == "over":
+		return
+	armed[human_idx] = true
+	game_event.emit("armed", {"team": human_idx})
+
+func sp_level(a: Athlete) -> int:
+	if teams[a.team_idx].data.id == "dawn":
+		return clampi(a.data.sp_lv, 1, 5)
+	return clampi(1 + int((a.data.overall() - 40) / 12), 1, 5)
+
+func _special_info(id: String, a: Athlete, lv: int, name := "") -> Dictionary:
+	var d: Dictionary = DB.SPECIALS[id] if DB.SPECIALS.has(id) else DB.COMBOS[id]
+	return {"id": id, "name": name if name != "" else str(d["name"]), "color": Color(str(d["color"])), "player": a,
+		"team": a.team_idx, "lv": lv, "f": 1.0 + 0.07 * float(lv - 1)}
+
+## Consume the team's armed 熱血 for `kind` (attack / dump / set / dig / serve / block) if it applies.
+func _try_special(t: MatchTeam, a: Athlete, kind: String) -> Dictionary:
+	if not armed[t.idx] or (t.human and not controls(a)):
+		return {}
+	var id := ""
+	match kind:
+		"attack":
+			id = a.data.special_id()
+			if id == "phantom":
+				return {}
+		"dump":
+			id = "phantom" if a.role == "S" else ""
+		"set":
+			id = "god_set"
+		"dig":
+			id = "guard" if t.human else ""
+		"serve":
+			# the AI saves most of its 熱血 for the attack
+			id = "comet" if t.human or rng.randf() < 0.35 else ""
+		"block":
+			id = "sky_wall"
+	if id == "":
+		return {}
+	armed[t.idx] = false
+	spirit[t.idx] = 0.0
+	var info := _special_info(id, a, sp_level(a))
+	info["kind"] = kind
+	game_event.emit("special", info)
+	return info
+
+## Setter + hitter 組合技 if the team has it unlocked and 熱血 armed.
+func _try_combo(t: MatchTeam, setter: Athlete, hitter: Athlete) -> Dictionary:
+	if not armed[t.idx] or setter.role != "S":
+		return {}
+	if t.human and not (controls(setter) or controls(hitter)):
+		return {}
+	var id := "s_" + hitter.role.to_lower()
+	var lv := int((combos[t.idx] as Dictionary).get(id, 0))
+	if lv <= 0 or not DB.COMBOS.has(id):
+		return {}
+	armed[t.idx] = false
+	spirit[t.idx] = 0.0
+	var info := _special_info(id, hitter, lv)
+	info["f"] = 1.0 + 0.1 * float(lv - 1)
+	info["combo"] = true
+	info["setter"] = setter
+	info["kind"] = "combo"
+	game_event.emit("special", info)
+	return info
+
+func _phantom_check(t: MatchTeam, a: Athlete) -> void:
+	var sp := _try_special(t, a, "dump")
+	if not sp.is_empty():
+		phantom = {"team": t.idx, "until": time + 1.5}
+
 func _claimed() -> bool:
 	return human_player != null and int(hum.get("claim", -1)) == rally_touches
 
@@ -1728,6 +1899,8 @@ func _bot_press(key: String) -> void:
 func _bot_step(t: MatchTeam) -> void:
 	inp["move"] = Vector2.ZERO
 	var act: Athlete = hum["active"]
+	if spirit_ready(t.idx):
+		human_arm()
 	if (phase == "pre_serve" or phase == "toss") and serving == t.idx:
 		if phase == "pre_serve" and phase_t > 1.2 and int(hum["serve_stage"]) == 0:
 			hum["aim"] = Vector2(rng.randf_range(-3.0, 3.0), rng.randf_range(4.0, 8.0))

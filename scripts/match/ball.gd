@@ -23,6 +23,8 @@ var _shadow: MeshInstance3D
 var _trail: Array[MeshInstance3D] = []
 var _trail_pos: Array[Vector3] = []
 var _visual_rot := Basis()
+var fx_t := 0.0                # special-move glow time left (s)
+var fx_color := Color.WHITE
 const VISUAL_SCALE := 1.7   # drawn larger than life so it reads on small screens
 
 func _ready() -> void:
@@ -233,6 +235,11 @@ func _collide_antennas() -> void:
 			_recompute_path()
 			return
 
+## Glowing coloured trail for special moves.
+func set_fx(col: Color, dur: float) -> void:
+	fx_color = col
+	fx_t = dur
+
 func _process(delta: float) -> void:
 	global_position = pos
 	if held_by != null:
@@ -254,8 +261,18 @@ func _process(delta: float) -> void:
 	if _trail_pos.size() > 12:
 		_trail_pos.pop_back()
 	var fast := flying and vel.length() > 14.0
+	if fx_t > 0.0:
+		fx_t -= delta
+	var fx := fx_t > 0.0
 	for i in _trail.size():
 		var idx := (i + 1) * 2
-		_trail[i].visible = fast and idx < _trail_pos.size()
+		_trail[i].visible = (fast or fx) and idx < _trail_pos.size()
 		if _trail[i].visible:
 			_trail[i].global_position = _trail_pos[idx]
+			var tm := _trail[i].material_override as StandardMaterial3D
+			if fx:
+				tm.albedo_color = Color(fx_color, 0.75 - i * 0.12)
+				_trail[i].scale = Vector3.ONE * (2.2 - i * 0.2)
+			else:
+				tm.albedo_color = Color(1, 0.95, 0.7, 0.35 - i * 0.06)
+				_trail[i].scale = Vector3.ONE

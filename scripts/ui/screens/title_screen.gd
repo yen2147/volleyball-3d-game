@@ -56,8 +56,11 @@ func _ready() -> void:
 	grid.add_child(UIKit.button("錦標賽", func(): Game.goto("res://scripts/ui/screens/cup_screen.gd"), 28, 229))
 	grid.add_child(UIKit.button("訓練中心", func(): Game.goto("res://scripts/ui/screens/training_screen.gd"), 28, 229))
 	grid.add_child(UIKit.button("球隊管理", func(): Game.goto("res://scripts/ui/screens/team_screen.gd"), 28, 229))
-	grid.add_child(UIKit.button("成就", func(): Game.goto("res://scripts/ui/screens/achievements_screen.gd"), 28, 229))
-	left.add_child(UIKit.button("設定", func(): Game.goto("res://scripts/ui/screens/settings_screen.gd"), 26, 470))
+	grid.add_child(UIKit.button("球員養成", func(): Game.goto("res://scripts/ui/screens/growth_screen.gd"), 28, 229, true))
+	var bottom := UIKit.hbox(12)
+	left.add_child(bottom)
+	bottom.add_child(UIKit.button("成就", func(): Game.goto("res://scripts/ui/screens/achievements_screen.gd"), 26, 229))
+	bottom.add_child(UIKit.button("設定", func(): Game.goto("res://scripts/ui/screens/settings_screen.gd"), 26, 229))
 	row.add_child(UIKit.expand(UIKit.spacer()))
 	# club card
 	var card := UIKit.panel(22)

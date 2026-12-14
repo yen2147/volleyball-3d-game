@@ -36,6 +36,7 @@ func new_profile() -> void:
 		"market_seed": 1001,
 		"market_bought": [],
 		"kit": 0,
+		"combos": {},
 		"history": [],
 	}
 
