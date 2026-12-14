@@ -21,6 +21,17 @@ func setup(p: PlayerData, c1: Color, c2: Color, glow := Color(0, 0, 0, 0)) -> vo
 	var custom := DIR + "custom/" + p.id + ".png"
 	if ResourceLoader.exists(custom):
 		_layer(load(custom), Color.WHITE)
+		# optional chest spot for the number: <id>.json {"num": [x, y], "size": 64, "rot": 0} in 600x720 art space
+		var meta_path := DIR + "custom/" + p.id + ".json"
+		if FileAccess.file_exists(meta_path):
+			var meta: Variant = JSON.parse_string(FileAccess.get_file_as_string(meta_path))
+			if meta is Dictionary and (meta as Dictionary).has("num"):
+				var md: Dictionary = meta
+				var at: Array = md["num"]
+				_num_at = Vector2(float(at[0]), float(at[1]))
+				_num_size = int(md.get("size", 64))
+				_num_rot = float(md.get("rot", 0.0))
+				_number(p.number, c2)
 		return
 	var hs := p.hair % 4
 	var hair: Color = Athlete.HAIR[p.hair_color % Athlete.HAIR.size()]
@@ -52,9 +63,12 @@ func _layer(t: Texture2D, col: Color) -> void:
 
 ## Jersey number on the chest, placed in the portrait's 600x720 art space.
 var _num: Label
+var _num_at := Vector2(176, 520)
+var _num_size := 64
+var _num_rot := 0.0
 
 func _number(n: int, col: Color) -> void:
-	_num = UIKit.label(str(n), 64, col, true)
+	_num = UIKit.label(str(n), _num_size, col, true)
 	_num.add_theme_constant_override("outline_size", 10)
 	_num.add_theme_color_override("font_outline_color", Color(0.1, 0.08, 0.14))
 	_num.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -71,4 +85,5 @@ func _place_number() -> void:
 	var s := minf(size.x / 600.0, size.y / 720.0)
 	var off := (size - Vector2(600, 720) * s) / 2.0
 	_num.scale = Vector2.ONE * s
-	_num.position = off + Vector2(176, 520) * s
+	_num.rotation_degrees = _num_rot
+	_num.position = off + _num_at * s
