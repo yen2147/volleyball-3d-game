@@ -18,7 +18,7 @@ func _ready() -> void:
 func default_settings() -> Dictionary:
 	var mobile := OS.has_feature("web_ios") or OS.has_feature("web_android") or OS.has_feature("mobile")
 	return {"music": 0.55, "sfx": 0.85, "auto_move": true, "assist": 1, "marker": true,
-		"speed": 0.88, "camera": 0, "quality": 0 if mobile else 1, "vibrate": true, "difficulty": 1}
+		"speed": 0.88, "camera": 0, "quality": 0 if mobile else 1, "vibrate": true, "difficulty": 1, "cutin": true}
 
 func new_profile() -> void:
 	my_team = DB.make_player_team()

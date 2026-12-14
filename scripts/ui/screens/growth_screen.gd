@@ -15,6 +15,9 @@ var tab_btns: Array[Button] = []
 var preview_vp: SubViewport
 var preview_ath: Athlete
 var preview_pivot: Node3D
+var preview_svc: SubViewportContainer
+var portrait: Portrait
+var show_3d := false
 
 func init_args(a: Dictionary) -> void:
 	args = a
@@ -96,10 +99,23 @@ func _fill_list() -> void:
 # ------------------------------------------------------------------ centre ---
 
 func _build_preview() -> void:
+	var stack := Control.new()
+	stack.custom_minimum_size = Vector2(316, 250)
+	center_box.add_child(stack)
 	var svc := SubViewportContainer.new()
 	svc.stretch = true
-	svc.custom_minimum_size = Vector2(316, 250)
-	center_box.add_child(svc)
+	svc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	stack.add_child(svc)
+	preview_svc = svc
+	portrait = Portrait.new()
+	portrait.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	stack.add_child(portrait)
+	var flip := UIKit.button("3D", func():
+		show_3d = not show_3d
+		_apply_view(), 16, 56)
+	flip.custom_minimum_size = Vector2(56, 40)
+	flip.position = Vector2(4, 4)
+	stack.add_child(flip)
 	preview_vp = SubViewport.new()
 	preview_vp.own_world_3d = true
 	preview_vp.transparent_bg = true
@@ -146,7 +162,14 @@ func _build_preview() -> void:
 	preview_vp.add_child(cam)
 	cam.make_current()
 
+func _apply_view() -> void:
+	preview_svc.visible = show_3d
+	preview_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if show_3d else SubViewport.UPDATE_DISABLED
+	portrait.visible = not show_3d
+
 func _show_model(pl: PlayerData) -> void:
+	portrait.setup(pl, Save.my_team.color1, Save.my_team.color2)
+	_apply_view()
 	if preview_ath and is_instance_valid(preview_ath):
 		preview_ath.queue_free()
 	var td := Save.my_team
@@ -315,6 +338,7 @@ func _tab_skills() -> void:
 				pl.skills.append(sk2)
 				Save.unlock("skill_up")
 				Sfx.play("achieve")
+				_cut_in([pl], "絕招覺醒：" + str(DB.SKILLS[sk2]["name"]), "#%d %s　%s" % [pl.number, pl.name, DB.SKILLS[sk2]["desc"]], UIKit.ORANGE)
 				Save.save_game()
 				_refresh(), 18, 420)
 		b2.custom_minimum_size.y = 50
@@ -355,7 +379,7 @@ func _tab_special() -> void:
 				Save.add_coins(-int(c2["coins"]))
 				pl.sp_lv += 1
 				Sfx.play("achieve")
-				Game.show_toast("%s 的必殺技升到 Lv.%d" % [pl.name, pl.sp_lv])
+				_cut_in([pl], "%s Lv.%d" % [DB.SPECIALS[pl.special_id()]["name"], pl.sp_lv], "#%d %s　必殺技強化！" % [pl.number, pl.name], Color(str(DB.SPECIALS[pl.special_id()]["color"])))
 				Save.save_game()
 				_refresh(), 18, 300, true)
 		b.disabled = pl.sp_pts < int(c["pts"]) or Save.coins() < int(c["coins"])
@@ -364,6 +388,42 @@ func _tab_special() -> void:
 	right_box.add_child(_special_card(pl.special_id(), pl.sp_lv, true))
 	for id in ["god_set", "guard", "comet", "sky_wall"]:
 		right_box.add_child(_special_card(id, pl.sp_lv, false))
+
+func _cut_in(cast: Array, title: String, sub: String, col: Color) -> void:
+	var td := Save.my_team
+	var arr: Array = []
+	for p in cast:
+		arr.append({"data": p, "c1": td.color1, "c2": td.color2})
+	var layer := CanvasLayer.new()
+	layer.layer = 20
+	add_child(layer)
+	var root := Control.new()
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.theme = UIKit.init_theme()
+	layer.add_child(root)
+	CutIn.show_on(root, arr, title, sub, col, 1.7)
+	get_tree().create_timer(1.8).timeout.connect(func(): if is_instance_valid(layer): layer.queue_free())
+
+## Starting setter + the first starter of the partner role (any player as fallback).
+func _combo_cast(id: String) -> Array:
+	var t := Save.my_team
+	var roles: Array = DB.COMBOS[id]["roles"]
+	var out: Array = []
+	for r in roles:
+		var found: PlayerData = null
+		for i in t.lineup:
+			if t.players[i].role == r:
+				found = t.players[i]
+				break
+		if found == null:
+			for q in t.players:
+				if q.role == r:
+					found = q
+					break
+		if found:
+			out.append(found)
+	return out
 
 func _tab_combos() -> void:
 	var t := Save.my_team
@@ -408,7 +468,7 @@ func _tab_combos() -> void:
 					cmb[cid] = cur + 1
 					Save.data["combos"] = cmb
 					Sfx.play("achieve")
-					Game.show_toast("組合技「%s」Lv.%d" % [DB.COMBOS[cid]["name"], cur + 1])
+					_cut_in(_combo_cast(cid), "%s Lv.%d" % [DB.COMBOS[cid]["name"], cur + 1], "組合技" + ("解鎖！" if cur == 0 else "強化！"), Color(str(DB.COMBOS[cid]["color"])))
 					Save.save_game()
 					_refresh(), 18, 240, lv == 0)
 			b.disabled = Save.coins() < cost

@@ -30,6 +30,9 @@ X 為球場左右（邊線 ±4.5 m），Z 為長邊（網在 z=0，端線 ±9 m�
 - 熱血與必殺技：`Match.spirit / armed / combos`。`human_arm()` 進入準備，`_try_special(t, a, kind)` 在發球、接球、舉球、
   扣球、攔網、二次球時消耗並發出 `special` 事件；`_try_combo` 在舉球時檢查舉球員＋攻手的組合技。效果是乘在原本公式上
   （球速、精準、攔死率、一傳難度、跳過讀攔），所以 AI 與玩家共用。等級：`PlayerData.sp_lv`、`Save.data["combos"]`。
+- 立繪：`tools/portrait/make_portraits.py` 以 SVG 畫出分層的動漫風半身像（後髮、皮膚、球衣、滾邊、眼白、虹膜、五官、高光、前髮），
+  用開源的 resvg 轉成淺灰 PNG（`assets/portraits/`）；`Portrait` 在遊戲中依膚色、髮型 / 髮色、隊服顏色用 Modulate 上色並加上背號。
+  放一張 `assets/portraits/custom/<球員 id>.png` 就會改用手繪立繪。`CutIn` 是大招跳出動畫（Tween 式的逐格位移與色帶繪製）。
 - 姿勢保護：`Athlete._leg_depth` 依髖 / 膝角度算出腳底深度，站立姿勢時骨盆不會低到讓腳穿過地板。
 
 ## 畫面

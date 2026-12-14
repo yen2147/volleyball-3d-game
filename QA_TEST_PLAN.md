@@ -7,7 +7,8 @@
 | 規則單元測試 | `godot --headless --path . res://tests/logic_test.tscn` | 7 種舉球選擇與方向對應、二次球吊過網、搶接隊友的球、魚躍救球、熱血累積與發動、組合技 / 神之舉球（無攔網）、得分 / 發球權 / 輪轉、24 平與 Deuce、決勝局 15 分、換局換發與輪轉重置、比賽結束、球員升級、存檔 JSON 往返、生涯整季（含季後賽與晉級）、彈道求解與發球過網 |
 | 介面流程測試 | `godot --headless --path . -- uitest ui_flow_test` | 從快速比賽、生涯、訓練進入比賽，暫停後「離開比賽」、打完比賽後是否回到正確畫面、生涯棄權判負 |
 | AI 自動對戰 | `./tools/sim.sh <場數> <主難度> <客難度> <分數> <主隊> <客隊> [機器人σ]` | 整場比賽跑完、各種得分方式比例、平均觸球數、傳舉品質；給第 7 個參數時主隊由「時機機器人」模擬玩家操作（σ 為按鍵時機誤差秒數）；環境變數 `SIM_CONTROL=<0-5>` 讓機器人只操控該先發位置的球員 |
-| 開發截圖 | `xvfb-run godot --rendering-driver opengl3 --path . -- uitest pose_shot|growth_shot|special_shot <out>` | 動作姿勢與地板（腳不穿地）、球員養成各分頁、比賽中必殺技特效 |
+| 立繪產生 | `python3 tools/portrait/make_portraits.py`（需 `pip install resvg-py`） | 重新產生 assets/portraits 的分層 PNG |
+| 開發截圖 | `xvfb-run godot --rendering-driver opengl3 --path . -- uitest pose_shot|growth_shot|special_shot <out>` | 動作姿勢與地板（腳不穿地）、球員養成各分頁與組合技立繪動畫、比賽中必殺技立繪跳出 |
 | 舉球選單截圖 | `xvfb-run godot --rendering-driver opengl3 --path . -- uitest set_menu_shot <png> [touch]` | 舉球訓練中舉球選單與落點標示 |
 | 截圖檢查 | `xvfb-run godot --rendering-driver opengl3 --path . -- shots <dir> match|human|<screen>.gd` | 比賽與每個選單畫面渲染；`SHOT_TOUCH=1` 顯示觸控介面 |
 | 瀏覽器煙霧測試 | `node tests/web/smoke.mjs <url> <dir> desktop|iphone`（`STEPS` 環境變數可點擊 / 按鍵 / 手指拖曳 swipe / 截圖） | Web 版載入時間、主控台錯誤、localStorage 存檔、實際點選進入比賽 |

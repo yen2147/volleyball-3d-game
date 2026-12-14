@@ -14,4 +14,8 @@ func _ready() -> void:
 		Game.current.call("_set_tab", i)
 		await get_tree().create_timer(0.4).timeout
 		get_viewport().get_texture().get_image().save_png("%s/tab%d.png" % [out, i])
+	var g = Game.current
+	g.call("_cut_in", g.call("_combo_cast", "s_oh"), "天墜流星 Lv.1", "組合技解鎖！", Color("ff7a1a"))
+	await get_tree().create_timer(0.7).timeout
+	get_viewport().get_texture().get_image().save_png("%s/cutin_combo.png" % out)
 	get_tree().quit()

@@ -12,6 +12,7 @@ func _ready() -> void:
 	v.add_child(UIKit.row("音樂音量", _slider("music")))
 	v.add_child(UIKit.row("音效音量", _slider("sfx")))
 	v.add_child(UIKit.row("自動跑位", _toggle("auto_move", ["關（自己移動球員）", "開（專心抓時機，推薦）"])))
+	v.add_child(UIKit.row("必殺技動畫", _toggle("cutin", ["關（只顯示招式名稱）", "開（立繪跳出）"])))
 	v.add_child(UIKit.row("接球輔助", UIKit.selector(3, int(Save.setting("assist")), func(i): return ["關閉：沒按就漏接", "標準：沒按時自動接（品質較差）", "完全：扣球也會自動出手"][i], func(i): Save.set_setting("assist", i), 520)))
 	v.add_child(UIKit.row("落點提示", _toggle("marker", ["關", "開"])))
 	v.add_child(UIKit.row("比賽速度", UIKit.selector(3, [0.78, 0.88, 1.0].find(snappedf(float(Save.setting("speed")), 0.01)) if [0.78, 0.88, 1.0].has(snappedf(float(Save.setting("speed")), 0.01)) else 1, func(i): return ["慢速（較好反應）", "標準", "真實速度"][i], func(i): Save.set_setting("speed", [0.78, 0.88, 1.0][i]), 520)))

@@ -740,7 +740,19 @@ func _on_event(kind: String, info: Dictionary) -> void:
 				who = "組合技　#%d %s × #%d %s" % [st.data.number, st.data.name, pa.data.number, pa.data.name]
 				st.aura_t = 2.0
 				st.aura_col = col
-			_show_banner(str(info["name"]), who + ("　Lv.%d" % int(info["lv"])), 1.8, col)
+			var td: TeamData = m.teams[pa.team_idx].data
+			var cast: Array = []
+			if info.get("combo", false):
+				cast.append({"data": (info["setter"] as Athlete).data, "c1": td.color1, "c2": td.color2})
+			cast.append({"data": pa.data, "c1": td.color1, "c2": td.color2})
+			var mine: bool = pa.team_idx == m.human_idx
+			if Save.setting("cutin") != false:
+				# freeze the rally while the cut-in plays (shorter for the opponent)
+				var ln := 1.45 if mine else 1.05
+				CutIn.show_on(hud, cast, str(info["name"]), who + ("　Lv.%d" % int(info["lv"])), col, ln)
+				hitstop = maxf(hitstop, ln - 0.2)
+			else:
+				_show_banner(str(info["name"]), who + ("　Lv.%d" % int(info["lv"])), 1.8, col)
 			pa.aura_t = 2.0
 			pa.aura_col = col
 			m.ball.set_fx(col, 2.2)
