@@ -74,6 +74,8 @@ var combos: Array = [{}, {}]       # combo id -> level, per team
 var spirit_on := true
 var serve_sp := ""                 # special used on this rally's serve
 var phantom := {"team": -1, "until": -1.0}
+var feed := {"sets": 0, "mine": 0}   # sets by the player's team and how many went to the player's athlete
+const FEED_SHARE := 0.4
 
 func setup(c: Dictionary) -> void:
 	cfg = c
@@ -901,11 +903,16 @@ func _set_choice(t: MatchTeam, a: Athlete, q_pass: float) -> Dictionary:
 				if TeamAI.call_of(o["lane"]["name"]) == want:
 					return o
 			# the call is not possible (bad pass / nobody there): fall back to the best option
-			var why := "傳球不到位" if t.ai.calls_available().has(want) else "這個輪轉沒有人"
+			var why := "傳球不到位或攻手來不及到位" if t.ai.calls_available().has(want) else "這個輪轉沒有人"
 			game_event.emit("msg", {"text": "%s，無法舉%s" % [why, TeamAI.LANES[want]["short"]]})
 			return opts[0]
 	# the player's athlete has 熱血 ready: the setter feeds them
 	if t.human and armed[t.idx] and human_player != null and human_player != a:
+		for o in opts:
+			if o["hitter"] == human_player:
+				return o
+	# the player is the star: at least FEED_SHARE of the team's sets go to their athlete
+	if t.human and human_player != null and human_player != a and float(feed["mine"]) < FEED_SHARE * float(int(feed["sets"]) + 1) + 0.01:
 		for o in opts:
 			if o["hitter"] == human_player:
 				return o
@@ -968,6 +975,10 @@ func _do_set(t: MatchTeam, a: Athlete, hd: float, tmod: float) -> void:
 	var hitter: Athlete = choice["hitter"]
 	var lane: Dictionary = choice["lane"]
 	t.ai.remember_set(lane["name"])
+	if t.human and human_player != null and human_player != a:
+		feed["sets"] = int(feed["sets"]) + 1
+		if hitter == human_player:
+			feed["mine"] = int(feed["mine"]) + 1
 	var combo := _try_combo(t, a, hitter)
 	var god := {} if not combo.is_empty() else _try_special(t, a, "set")
 	var setter_skill: float = a.data.n("set") * _skill(t)
@@ -990,7 +1001,8 @@ func _do_set(t: MatchTeam, a: Athlete, hd: float, tmod: float) -> void:
 	var err_r := pow(1.0 - q, 1.4) * 1.9
 	var ang := rng.randf() * TAU
 	var tgt2 := c2 + Vector2(cos(ang) * err_r, sin(ang) * err_r * 0.7)
-	tgt2.y = maxf(tgt2.y, 0.15)
+	# keep the set on our side of the net (quicks are set tight to it)
+	tgt2.y = maxf(tgt2.y, 0.55 if lane.get("quick", false) else 0.15)
 	var target := VB.court_to_world(t.s, tgt2.x, tgt2.y, ch)
 	var apex := ch + float(lane["apex"]) + (1.0 - q) * rng.randf_range(-0.2, 0.6)
 	if lane.get("quick", false):

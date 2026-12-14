@@ -41,6 +41,7 @@ func run() -> void:
 			m.bot_sigma = bot
 		var cur_lane := [""]
 		var cur_sp := [""]
+		var cur_team := [0]
 		m.game_event.connect(func(kind, info):
 			if kind == "special":
 				cur_sp[0] = "special %s %s" % ["H" if int(info["team"]) == 0 else "A", info["name"]]
@@ -50,7 +51,13 @@ func run() -> void:
 				if won:
 					tb[cur_sp[0] + " → 得分"] = int(tb.get(cur_sp[0] + " → 得分", 0)) + 1
 				cur_sp[0] = ""
+			if cur_lane[0].begins_with("quick") and kind in ["tip", "free", "point", "pass", "dig", "block", "msg", "miss"] and OS.get_environment("SIM_QDBG") != "":
+				var kq := "qdbg set by t%d %s: %s %s t%s" % [cur_team[0], cur_lane[0], kind, info.get("text", info.get("credit", "")), str(info.get("team", "?"))]
+				tb[kq] = int(tb.get(kq, 0)) + 1
+			if kind == "attack" and cur_lane[0].begins_with("quick") and OS.get_environment("SIM_QDBG") != "":
+				cur_lane[0] = "x" + cur_lane[0]
 			if kind == "set":
+				cur_team[0] = int(info["team"])
 				cur_lane[0] = info["lane"]
 				tb["lane %-8s sets" % info["lane"]] = int(tb.get("lane %-8s sets" % info["lane"], 0)) + 1
 			if kind == "attack" and cur_lane[0] != "":
@@ -86,6 +93,8 @@ func run() -> void:
 		total_rallies += m.history.size()
 		total_time += m.time
 		print("match %d: sets %s scores %s rallies %d sim-time %.0fs" % [i, r["sets"], r["set_scores"], m.history.size(), m.time])
+		if m.human_player != null:
+			print("  feed to player: %d / %d sets (%.0f%%)" % [m.feed["mine"], m.feed["sets"], 100.0 * float(m.feed["mine"]) / maxf(1.0, float(m.feed["sets"]))])
 		m.free()
 	print("wins ", wins, "  avg touches/rally %.2f  avg rally+dead time %.1fs" % [float(total_touch) / maxi(total_rallies, 1), total_time / maxi(total_rallies, 1)])
 	var keys := agg.keys()

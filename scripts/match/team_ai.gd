@@ -278,6 +278,9 @@ func hitter_lane(a: Athlete) -> Variant:
 		return LANES["pipe"]
 	if a.role == "OPP":
 		return LANES["pipe_r"]
+	# the player's own athlete is always an option, even a back-row middle
+	if a == m.human_player:
+		return LANES["pipe"]
 	return null
 
 ## Pick the middle's quick for this rally and send them to its approach.
@@ -329,6 +332,13 @@ func set_options(pass_quality: float, setter_point: Vector3) -> Array:
 		if lane.get("quick", false) and (pass_quality < 0.55 or dist_off > 1.6):
 			continue
 		if lane.get("back", false) and (pass_quality < 0.45 or dist_off > 2.2):
+			continue
+		# can the hitter actually get to the approach in time? (quicks leave almost no time)
+		if a.airborne or a.stun > 0.3:
+			continue
+		var appr: Vector2 = lane["approach"]
+		var need: float = a.time_to_reach(W(appr.x, appr.y))
+		if need > (0.6 if lane.get("quick", false) else 1.5):
 			continue
 		var sc: float = a.data.n("atk") * 1.0 + rng.randf() * 0.5
 		if lane["name"] == "left":
