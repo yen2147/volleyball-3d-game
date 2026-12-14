@@ -163,6 +163,6 @@ func _draw() -> void:
 		draw_arc(stick_center, STICK_R, 0, TAU, 48, Color(1, 1, 1, 0.4), 3.0, true)
 		draw_circle(stick_pos, 44.0, Color(1, 1, 1, 0.45))
 	else:
-		var hc := Vector2(safe.position.x + 170.0, get_rect().size.y - 150.0)
+		var hc := Vector2(safe.position.x + 390.0, get_rect().size.y - 150.0)
 		draw_arc(hc, STICK_R, 0, TAU, 48, Color(1, 1, 1, 0.16), 3.0, true)
 		draw_circle(hc, 40.0, Color(1, 1, 1, 0.12))

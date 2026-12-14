@@ -551,6 +551,8 @@ func _draw_overlay() -> void:
 	_draw_spirit()
 	if m.human_idx < 0:
 		return
+	if not (is_touch and m.set_window()):
+		_draw_rotation()
 	var a := _human_active()
 	var font := UIKit.font_black
 	# serve power gauge
@@ -584,6 +586,53 @@ func _draw_overlay() -> void:
 		_draw_aim_preview(a)
 	else:
 		_draw_ring(p, tc - m.time, UIKit.GOLD)
+
+const ROLE_SHORT := {"S": "舉球", "OH": "主攻", "MB": "攔中", "OPP": "副攻"}
+
+## Bottom-left mini court: where our six players stand in the current rotation
+## (viewed from behind our own court, net at the top: 4 3 2 / 5 6 1).
+func _draw_rotation() -> void:
+	var m := match_node
+	var t: MatchTeam = m.teams[m.human_idx]
+	var vp := overlay.get_rect().size
+	var font := UIKit.font_black
+	var sz := Vector2(196, 162)
+	var sc := 1.3 if is_touch else 1.1
+	overlay.draw_set_transform(Vector2(Game.safe_left + 14.0, vp.y - sz.y * sc - 14.0), 0.0, Vector2(sc, sc))
+	var o := Vector2.ZERO
+	overlay.draw_rect(Rect2(o, sz), Color(0.03, 0.06, 0.16, 0.62))
+	overlay.draw_rect(Rect2(o, sz), Color(1, 1, 1, 0.25), false, 2.0)
+	# net + attack line
+	overlay.draw_line(o + Vector2(6, 20), o + Vector2(sz.x - 6, 20), Color(1, 1, 1, 0.85), 4.0)
+	overlay.draw_line(o + Vector2(6, 84), o + Vector2(sz.x - 6, 84), Color(1, 1, 1, 0.22), 2.0)
+	var head := "輪轉　我方發球" if m.serving == m.human_idx else "輪轉　對方發球"
+	overlay.draw_string(font, o + Vector2(8, 15), head, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 1, 1, 0.75))
+	var cells := {4: Vector2(0, 0), 3: Vector2(1, 0), 2: Vector2(2, 0), 5: Vector2(0, 1), 6: Vector2(1, 1), 1: Vector2(2, 1)}
+	for k in 6:
+		var a: Athlete = t.players[t.rot[k]]
+		var pos := k + 1
+		var cell: Vector2 = cells[pos]
+		var c := o + Vector2(34 + cell.x * 64, 48 + cell.y * 64)
+		var me := a == m.human_player or (m.human_player == null and a == _human_active())
+		var fill := Color(t.data.color1, 0.95)
+		overlay.draw_circle(c, 19.0, fill)
+		overlay.draw_arc(c, 19.0, 0, TAU, 32, UIKit.GOLD if me else Color(1, 1, 1, 0.6), 4.0 if me else 2.0, true)
+		var num := str(a.data.number)
+		var ns := font.get_string_size(num, HORIZONTAL_ALIGNMENT_LEFT, -1, 20)
+		overlay.draw_string_outline(font, c + Vector2(-ns.x / 2.0, 7), num, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, 5, Color(0, 0, 0, 0.8))
+		overlay.draw_string(font, c + Vector2(-ns.x / 2.0, 7), num, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color.WHITE)
+		var rl: String = ROLE_SHORT.get(a.role, a.role)
+		if me:
+			rl = "你"
+		var rs := font.get_string_size(rl, HORIZONTAL_ALIGNMENT_LEFT, -1, 13)
+		overlay.draw_string_outline(font, c + Vector2(-rs.x / 2.0, 33), rl, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0, 0, 0, 0.8))
+		overlay.draw_string(font, c + Vector2(-rs.x / 2.0, 33), rl, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, UIKit.GOLD if me else Color(1, 1, 1, 0.85))
+		# position number in the corner of the cell
+		overlay.draw_string(font, c + Vector2(-31, -9), str(pos), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1, 1, 1, 0.4))
+		if pos == 1 and m.serving == m.human_idx:
+			overlay.draw_circle(c + Vector2(17, -15), 7.0, Color(1.0, 0.85, 0.3))
+			overlay.draw_arc(c + Vector2(17, -15), 7.0, 0, TAU, 16, Color(0.3, 0.2, 0.0), 1.5, true)
+	overlay.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 func _draw_ring(p3: Vector3, dt: float, col: Color) -> void:
 	if cam.is_position_behind(p3):

@@ -95,6 +95,8 @@ func run() -> void:
 		print("match %d: sets %s scores %s rallies %d sim-time %.0fs" % [i, r["sets"], r["set_scores"], m.history.size(), m.time])
 		if m.human_player != null:
 			print("  feed to player: %d / %d sets (%.0f%%)" % [m.feed["mine"], m.feed["sets"], 100.0 * float(m.feed["mine"]) / maxf(1.0, float(m.feed["sets"]))])
+			var hg: Dictionary = get_node("/root/Game").hero_grade(r, 0)
+			print("  hero grade %s score/set %.1f pts %d def %d err %d" % [hg["grade"], hg["score"], hg["points"], hg["defence"], hg["errors"]])
 		m.free()
 	print("wins ", wins, "  avg touches/rally %.2f  avg rally+dead time %.1fs" % [float(total_touch) / maxi(total_rallies, 1), total_time / maxi(total_rallies, 1)])
 	var keys := agg.keys()

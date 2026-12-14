@@ -82,7 +82,30 @@ func _ready() -> void:
 		cv.add_child(UIKit.label("生涯：%s 第 %d 季" % [DB.TIERS[int(c.get("tier", 1)) - 1]["name"], int(c.get("season", 1))], 22, UIKit.GOLD))
 	var ach: int = Save.data["achievements"].size()
 	cv.add_child(UIKit.label("成就 %d / %d" % [ach, DB.ACHIEVEMENTS.size()], 20, UIKit.MUTED))
-	if Game.is_touch:
-		cv.add_child(UIKit.label("提示：橫向持握，雙手操作效果最佳", 18, UIKit.MUTED))
-	else:
-		cv.add_child(UIKit.label("鍵盤 WASD + J/K/L，或滑鼠左右鍵", 18, UIKit.MUTED))
+	_daily_box(cv)
+
+## 每日任務: three missions per day, claimed here for coins.
+func _daily_box(cv: VBoxContainer) -> void:
+	cv.add_child(UIKit.label("每日任務", 22, UIKit.GOLD))
+	var ms: Array = Save.daily()["missions"]
+	for i in ms.size():
+		var m: Dictionary = ms[i]
+		var info: Dictionary = DB.DAILY_POOL[m["id"]]
+		var goal: int = int(info["goal"])
+		var prog: int = int(m["progress"])
+		var r := UIKit.hbox(8)
+		cv.add_child(r)
+		var done: bool = prog >= goal
+		var col: Color = UIKit.MUTED if m["claimed"] else (UIKit.INK if done else UIKit.MUTED)
+		r.add_child(UIKit.expand(UIKit.label("%s（%d/%d）" % [info["text"], prog, goal], 17, col)))
+		if m["claimed"]:
+			r.add_child(UIKit.label("已領取", 17, UIKit.MUTED))
+		elif done:
+			var idx := i
+			r.add_child(UIKit.button("領 %d" % int(info["coins"]), func():
+				var got := Save.daily_claim(idx)
+				if got > 0:
+					Sfx.play("achieve")
+					Game.goto("res://scripts/ui/screens/title_screen.gd"), 17, 96, true))
+		else:
+			r.add_child(UIKit.label("+%d" % int(info["coins"]), 17, UIKit.GOLD))

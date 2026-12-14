@@ -30,6 +30,20 @@ const SPECIALS := {
 	"sky_wall": {"name": "天空之牆", "kind": "block", "color": "9aff8a", "desc": "跳起的那一刻化為高牆，攔死機率大增"},
 }
 
+## 每日任務: three picked per day from this pool (progress keys are filled after matches / training).
+const DAILY_POOL := {
+	"win": {"text": "贏得 1 場比賽", "key": "wins", "goal": 1, "coins": 150},
+	"matches": {"text": "完成 2 場比賽", "key": "matches", "goal": 2, "coins": 100},
+	"hero_pts": {"text": "你操控的球員累計得 8 分", "key": "hero_points", "goal": 8, "coins": 120},
+	"specials": {"text": "發動 3 次必殺技或組合技", "key": "specials", "goal": 3, "coins": 100},
+	"perfect": {"text": "打出 10 次「完美」時機", "key": "perfect", "goal": 10, "coins": 100},
+	"blocks": {"text": "攔網得分 2 次", "key": "blocks", "goal": 2, "coins": 100},
+	"aces": {"text": "發球直接得分 2 次", "key": "aces", "goal": 2, "coins": 100},
+	"digs": {"text": "接發球與防守 15 次", "key": "digs", "goal": 15, "coins": 80},
+	"train": {"text": "完成 1 次訓練", "key": "training", "goal": 1, "coins": 80},
+	"grade_a": {"text": "主角評價拿到 A 以上", "key": "grade_a", "goal": 1, "coins": 150},
+}
+
 ## 組合技: setter + hitter pairs, unlocked and levelled with coins in 球員養成.
 const COMBOS := {
 	"s_mb": {"name": "雷光閃擊", "roles": ["S", "MB"], "color": "40e0ff", "cost": 400, "desc": "舉球員與攔中同步起跳的極速快攻，無法攔網"},

@@ -235,6 +235,7 @@ func _finish_step() -> void:
 		if all3:
 			Save.unlock("train_master")
 		Save.add_coins(stars * 20)
+		Save.daily_progress("training", 1)
 		Save.save_game()
 		_show_end("%s 訓練完成" % INFO[kind]["name"], "得分 %d / %d　%s\n獲得 %d 金幣" % [score, max_pts, "★".repeat(stars) + "☆".repeat(3 - stars), stars * 20])
 	else:

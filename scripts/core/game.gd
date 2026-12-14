@@ -164,6 +164,31 @@ func notify_event(kind: String, info: Dictionary) -> void:
 		"comeback":
 			Save.unlock("comeback")
 
+## 主角評價 for the athlete the player controlled all match ({} when they steered the whole team).
+func hero_grade(res: Dictionary, human_idx: int) -> Dictionary:
+	var hid: String = res.get("hero", "")
+	if hid == "" or human_idx < 0:
+		return {}
+	var s: Dictionary = (res["stats"][human_idx] as Dictionary).get(hid, {})
+	var pts := int(s.get("kills", 0)) + int(s.get("blocks", 0)) + int(s.get("aces", 0))
+	var defence := int(s.get("digs", 0)) + int(s.get("receptions", 0))
+	var sets_played := 0
+	for v in res["sets"]:
+		sets_played += int(v)
+	sets_played = maxi(1, sets_played)
+	var score := pts * 2.0 + defence * 0.5 + int(s.get("sets", 0)) * 0.15 - int(s.get("errors", 0)) * 1.5
+	var per := score / float(sets_played)
+	var grade := "C"
+	if per >= 18.0:
+		grade = "S"
+	elif per >= 12.0:
+		grade = "A"
+	elif per >= 7.0:
+		grade = "B"
+	return {"id": hid, "grade": grade, "score": per, "points": pts, "kills": int(s.get("kills", 0)), "blocks": int(s.get("blocks", 0)),
+		"aces": int(s.get("aces", 0)), "defence": defence, "sets": int(s.get("sets", 0)), "errors": int(s.get("errors", 0)),
+		"bonus": {"S": 150, "A": 90, "B": 50, "C": 20}[grade]}
+
 ## Apply rewards after a match the player's club took part in. Returns a summary.
 func apply_match_rewards(res: Dictionary, human_idx: int, mult: float, difficulty: int, my_club: bool) -> Dictionary:
 	var won: bool = int(res["winner"]) == human_idx
@@ -193,6 +218,28 @@ func apply_match_rewards(res: Dictionary, human_idx: int, mult: float, difficult
 	if int(Save.data["stats"]["kills"]) >= 100:
 		Save.unlock("kills_100")
 	var coins := int(round((140.0 if won else 55.0) * mult * (0.8 + difficulty * 0.2)))
+	# 主角評價: how well the player's own athlete played
+	var hero := hero_grade(res, human_idx)
+	if not hero.is_empty():
+		hero["bonus"] = int(round(float(hero["bonus"]) * (0.8 + difficulty * 0.2)))
+		coins += int(hero["bonus"])
+		summary["hero"] = hero
+		Save.daily_progress("hero_points", int(hero["points"]))
+		if hero["grade"] in ["S", "A"]:
+			Save.daily_progress("grade_a", 1)
+	# 每日任務
+	Save.daily_progress("matches", 1)
+	if won:
+		Save.daily_progress("wins", 1)
+	Save.daily_progress("blocks", blocks)
+	Save.daily_progress("aces", aces)
+	var digs := 0
+	for id in st:
+		digs += int(st[id].get("digs", 0)) + int(st[id].get("receptions", 0))
+	Save.daily_progress("digs", digs)
+	var tl: Dictionary = res.get("tally", {})
+	Save.daily_progress("specials", int(tl.get("specials", 0)))
+	Save.daily_progress("perfect", int(tl.get("perfect", 0)))
 	Save.add_coins(coins)
 	summary["coins"] = coins
 	if my_club:

@@ -69,6 +69,9 @@ func _ready() -> void:
 		var v2 := UIKit.vbox(6)
 		p2.add_child(v2)
 		v2.add_child(UIKit.label("獎勵", 26, UIKit.GOLD, true))
+		var hero: Dictionary = rw.get("hero", {})
+		if not hero.is_empty():
+			_hero_box(v2, hero, teams[human])
 		v2.add_child(UIKit.label("+%d 金幣" % int(rw.get("coins", 0)), 24, UIKit.GOLD))
 		if not rw.get("xp", {}).is_empty():
 			var tot := 0
@@ -99,3 +102,25 @@ func _continue() -> void:
 		(args["on_continue"] as Callable).call()
 	else:
 		Game.goto(args.get("next", "res://scripts/ui/screens/title_screen.gd"))
+
+## 主角評價: grade for the athlete the player controlled.
+func _hero_box(v: VBoxContainer, hero: Dictionary, team: TeamData) -> void:
+	var nm := ""
+	for pl in team.players:
+		if pl.id == str(hero["id"]):
+			nm = "#%d %s" % [pl.number, pl.name]
+	var g: String = hero["grade"]
+	var col: Color = {"S": UIKit.GOLD, "A": UIKit.GREEN, "B": UIKit.INK, "C": UIKit.MUTED}[g]
+	var h := UIKit.hbox(10)
+	v.add_child(h)
+	var big := UIKit.title(g, 60)
+	big.add_theme_color_override("font_color", col)
+	h.add_child(big)
+	var hv := UIKit.vbox(0)
+	h.add_child(hv)
+	hv.add_child(UIKit.label("主角評價", 20, UIKit.MUTED))
+	hv.add_child(UIKit.label(nm, 20, UIKit.INK))
+	var line := "得分 %d（扣 %d 攔 %d 發 %d）" % [int(hero["points"]), int(hero["kills"]), int(hero["blocks"]), int(hero["aces"])]
+	v.add_child(UIKit.label(line, 18))
+	v.add_child(UIKit.label("防守 %d　舉球 %d　失誤 %d" % [int(hero["defence"]), int(hero["sets"]), int(hero["errors"])], 18))
+	v.add_child(UIKit.label("評價獎金 +%d" % int(hero["bonus"]), 18, UIKit.GOLD))

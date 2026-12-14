@@ -76,6 +76,7 @@ var serve_sp := ""                 # special used on this rally's serve
 var phantom := {"team": -1, "until": -1.0}
 var feed := {"sets": 0, "mine": 0}   # sets by the player's team and how many went to the player's athlete
 const FEED_SHARE := 0.4
+var tally := {"specials": 0, "perfect": 0}   # the player's own feats (daily missions)
 
 func setup(c: Dictionary) -> void:
 	cfg = c
@@ -787,6 +788,8 @@ func _timing_mod(dtp: float, a: Athlete, early := false) -> float:
 	game_event.emit("timing", {"label": k, "player": a})
 	if a.human:
 		spirit_add(a.team_idx, 5.0 if mod > 0.2 else (2.0 if mod > 0.0 else 0.0))
+		if mod > 0.2:
+			tally["perfect"] = int(tally["perfect"]) + 1
 	return mod
 
 func _miss(t: MatchTeam, a: Athlete, why: String) -> void:
@@ -1571,7 +1574,9 @@ func _after_point() -> void:
 func result() -> Dictionary:
 	var w := 0 if teams[0].sets > teams[1].sets else 1
 	return {"winner": w, "sets": [teams[0].sets, teams[1].sets], "set_scores": [teams[0].set_scores, teams[1].set_scores],
-		"stats": [teams[0].stats, teams[1].stats], "rallies": history.size(), "time": time}
+		"stats": [teams[0].stats, teams[1].stats], "rallies": history.size(), "time": time,
+		"hero": human_player.data.id if human_player != null else "", "tally": tally.duplicate(),
+		"feed": feed.duplicate()}
 
 # ----------------------------------------------------------------- human ---
 
@@ -1762,6 +1767,8 @@ func _try_special(t: MatchTeam, a: Athlete, kind: String) -> Dictionary:
 		return {}
 	armed[t.idx] = false
 	spirit[t.idx] = 0.0
+	if t.human:
+		tally["specials"] = int(tally["specials"]) + 1
 	var info := _special_info(id, a, sp_level(a))
 	info["kind"] = kind
 	game_event.emit("special", info)
@@ -1779,6 +1786,8 @@ func _try_combo(t: MatchTeam, setter: Athlete, hitter: Athlete) -> Dictionary:
 		return {}
 	armed[t.idx] = false
 	spirit[t.idx] = 0.0
+	if t.human:
+		tally["specials"] = int(tally["specials"]) + 1
 	var info := _special_info(id, hitter, lv)
 	info["f"] = 1.0 + 0.1 * float(lv - 1)
 	info["combo"] = true

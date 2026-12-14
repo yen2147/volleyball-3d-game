@@ -23,6 +23,7 @@ func _ready() -> void:
 	await _test_set_calls()
 	await _test_free_play()
 	await _test_specials()
+	_test_daily_and_hero()
 	print("LOGIC TESTS: %d passed, %d failed" % [passed, failed])
 	get_tree().quit(1 if failed > 0 else 0)
 
@@ -313,3 +314,22 @@ func _test_specials() -> void:
 		check(seen["attack"] and not m2.armed[0] and m2.block_done, "special attack happens, gauge used, no block (%s %s %s)" % [seen["attack"], m2.armed[0], m2.block_done])
 		m2.queue_free()
 		await get_tree().process_frame
+
+func _test_daily_and_hero() -> void:
+	Save.data.erase("daily")
+	var d := Save.daily()
+	check(d["missions"].size() == 3 and str(d["date"]) == Save.today(), "three daily missions for today")
+	var m0: Dictionary = d["missions"][0]
+	var info: Dictionary = DB.DAILY_POOL[m0["id"]]
+	check(Save.daily_claim(0) == 0, "unfinished mission can't be claimed")
+	Save.daily_progress(str(info["key"]), int(info["goal"]) + 5)
+	check(int(m0["progress"]) == int(info["goal"]), "progress caps at the goal")
+	var before := Save.coins()
+	check(Save.daily_claim(0) == int(info["coins"]) and Save.coins() == before + int(info["coins"]), "claiming pays coins")
+	check(Save.daily_claim(0) == 0, "a mission is claimed only once")
+	# 主角評價
+	var res := {"hero": "p1", "sets": [2, 1], "stats": [{"p1": {"kills": 30, "blocks": 4, "aces": 3, "digs": 6, "errors": 2}}, {}]}
+	var g: Dictionary = Game.hero_grade(res, 0)
+	check(g["grade"] == "S" and int(g["points"]) == 37, "hero grade from the controlled athlete's stats (%s %.1f)" % [g["grade"], g["score"]])
+	res["hero"] = ""
+	check(Game.hero_grade(res, 0).is_empty(), "no hero grade when steering the whole team")

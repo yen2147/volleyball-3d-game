@@ -116,6 +116,48 @@ func setting(key: String) -> Variant:
 func set_setting(key: String, value: Variant) -> void:
 	data["settings"][key] = value
 
+# ------------------------------------------------------------ 每日任務 ---
+
+func today() -> String:
+	return Time.get_date_string_from_system()
+
+## Today's three missions (re-rolled on a new day).
+func daily() -> Dictionary:
+	var d: Dictionary = data.get("daily", {})
+	if str(d.get("date", "")) != today():
+		var rng := RandomNumberGenerator.new()
+		rng.seed = hash(today())
+		var ids: Array = DB.DAILY_POOL.keys()
+		var pick: Array = []
+		while pick.size() < 3:
+			var id: String = ids[rng.randi() % ids.size()]
+			if not pick.has(id):
+				pick.append(id)
+		var ms: Array = []
+		for id in pick:
+			ms.append({"id": id, "progress": 0, "claimed": false})
+		d = {"date": today(), "missions": ms}
+		data["daily"] = d
+	return d
+
+func daily_progress(key: String, n: int) -> void:
+	if n <= 0:
+		return
+	for m in daily()["missions"]:
+		var info: Dictionary = DB.DAILY_POOL[m["id"]]
+		if info["key"] == key:
+			m["progress"] = mini(int(info["goal"]), int(m["progress"]) + n)
+
+func daily_claim(i: int) -> int:
+	var m: Dictionary = daily()["missions"][i]
+	var info: Dictionary = DB.DAILY_POOL[m["id"]]
+	if m["claimed"] or int(m["progress"]) < int(info["goal"]):
+		return 0
+	m["claimed"] = true
+	add_coins(int(info["coins"]))
+	save_game()
+	return int(info["coins"])
+
 func coins() -> int:
 	return int(data.get("coins", 0))
 
